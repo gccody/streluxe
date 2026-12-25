@@ -96,6 +96,12 @@ bunx wrangler secret put ADMIN_TOKEN           # optional: protects source write
 bun run deploy
 ```
 
+After that first setup, every push to `main` deploys automatically:
+[`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) type-checks, tests, builds, applies
+pending D1 migrations and deploys the Worker. If any step fails, the Worker is not deployed. It
+needs two GitHub Actions secrets: `CLOUDFLARE_API_TOKEN` (Workers Scripts: Edit, D1: Edit) and
+`CLOUDFLARE_ACCOUNT_ID`.
+
 `TMDB_READ_TOKEN` and `TMDB_API_KEY` are optional. `TMDB_REGION` (for example `US`, `GB`, `CA`)
 overrides the default region only when Cloudflare does not report the visitor's country.
 
