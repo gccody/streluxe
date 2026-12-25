@@ -223,3 +223,46 @@ describe("Worker API (live TMDB mode)", () => {
     }
   });
 });
+
+describe("Sources API with ADMIN_TOKEN", () => {
+  const source = {
+    id: 1,
+    name: "private",
+    type: "index",
+    url: "https://files.example.com/",
+    headers: '{"Authorization":"Basic c2VjcmV0"}',
+    max_depth: 4,
+    config: "{}",
+    enabled: 1,
+  };
+  const adminEnv = {
+    ...env,
+    ADMIN_TOKEN: "test-admin-token",
+    DB: { prepare: () => ({ all: async () => ({ results: [source] }) }) },
+  } as unknown as Env;
+
+  function sources(method: string, token?: string): Promise<Response> | Response {
+    const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+    return worker.fetch(
+      new Request("https://streluxe.test/api/sources", { method, headers }),
+      adminEnv,
+      ctx,
+    );
+  }
+
+  test("listing without a valid token is rejected and leaks nothing", async () => {
+    for (const token of [undefined, "wrong"]) {
+      const res = await sources("GET", token);
+      expect(res.status).toBe(401);
+      expect(await res.text()).not.toContain("files.example.com");
+      expect((await sources("HEAD", token)).status).toBe(401);
+    }
+  });
+
+  test("listing with the token returns the sources", async () => {
+    const res = await sources("GET", "test-admin-token");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { sources: { name: string }[] };
+    expect(body.sources.map((s) => s.name)).toEqual(["private"]);
+  });
+});

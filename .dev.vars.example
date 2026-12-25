@@ -7,7 +7,7 @@ TMDB_API_KEY=
 TMDB_REGION=US
 # Optional: secret used to sign stream-proxy URLs (falls back to the TMDB key).
 STREAM_PROXY_SECRET=
-# Optional: if set, POST/PUT/DELETE /api/sources and /api/sources/:id/refresh
+# Optional: if set, every /api/sources request (including GET) and /api/sources/:id/refresh
 # require "Authorization: Bearer <ADMIN_TOKEN>".
 ADMIN_TOKEN=
 # Optional: seconds resolved stream metadata stays fresh in D1 (default 86400 = 1 day).

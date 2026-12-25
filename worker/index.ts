@@ -248,11 +248,12 @@ async function handleSources(
   url: URL,
   path: string,
 ): Promise<Response> {
+  // Reads need the token too: sources include upstream URLs and request headers (credentials).
+  const denied = checkAdmin(request, env);
+  if (denied) return denied;
   if (request.method === "GET" || request.method === "HEAD") {
     return json({ sources: await listListSources(env) });
   }
-  const denied = checkAdmin(request, env);
-  if (denied) return denied;
   if (request.method === "POST" || request.method === "PUT") {
     let body: unknown;
     try {

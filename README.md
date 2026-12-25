@@ -92,7 +92,7 @@ For production, apply the D1 migration remotely and add secrets to the Worker:
 bun run db:migrate
 bunx wrangler secret put TMDB_READ_TOKEN
 bunx wrangler secret put STREAM_PROXY_SECRET   # optional but recommended
-bunx wrangler secret put ADMIN_TOKEN           # optional: protects source write API
+bunx wrangler secret put ADMIN_TOKEN           # recommended: protects the sources API
 bun run deploy
 ```
 
@@ -205,7 +205,7 @@ TMDB/demo metadata), `season`/`episode` for TV, and `refresh=1` to force re-reso
 ### Configuring list sources
 
 List sources are stored in D1 and can be managed through the API. If `ADMIN_TOKEN` is set,
-include `Authorization: Bearer <token>` on write requests.
+include `Authorization: Bearer <token>` on every request, including listing.
 
 **Directory index** (nginx/Apache/Caddy autoindex; follows subfolders and matches filenames):
 
