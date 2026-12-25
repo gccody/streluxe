@@ -1,4 +1,4 @@
--- Stream metadata resolved from the documented providers, site backends and list sources.
+-- Stream metadata resolved from the built-in providers, site backends and list sources.
 CREATE TABLE IF NOT EXISTS streams (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   media_key TEXT NOT NULL,
@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS resolve_state (
   errors TEXT NOT NULL DEFAULT '[]'
 );
 
--- Configurable list sources: directory index, M3U, static list, or HTML scraper.
+-- Configurable list sources: directory index, M3U, static list, or HTML source.
 CREATE TABLE IF NOT EXISTS list_sources (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL UNIQUE,

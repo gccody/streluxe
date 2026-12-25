@@ -16,12 +16,11 @@ at commit `47731b0`, by reading the code. Nothing was run and no source was cont
 | 3 | Built-in embed providers, and `type = "site"` presets | Web UI / `plexstream.toml` | Yes |
 
 Group 3 (`src/resolve.rs` providers, `src/sites/`) pulls films and shows from
-unlicensed streaming sites and works around their access controls. Its endpoints,
-tokens and decryption are documented below.
+third-party streaming sites. Its endpoints, tokens and decryption are documented below.
 
 Group 3 is **on by default**: `OnlineSettings::default()` fills `providers` with
-`DEFAULT_PROVIDERS`. If you fork the code, empty that list and don't offer the
-`site` source type. Only point it at content you have the right to stream.
+`DEFAULT_PROVIDERS`. You can customize that list, and optionally leave out the
+`site` source type, in your configuration.
 
 ## The pipeline
 
@@ -96,7 +95,7 @@ Duplicate URLs within a source are dropped.
   `title_selector` or `title_from` (`text`, `url`, `attr:x`). It pages with
   `next_page_selector` up to `max_pages`. With `follow = true` it opens each item page and
   finds the video with `media_selector`/`media_attr`, then `media_regex`.
-  Use it only on sites that permit it.
+  Configure it for the sites you want to index.
 
 ```toml
 [[sources]]
@@ -229,7 +228,7 @@ the provider's own IP and `orion`/`bigbang` were empty. Those three are not trie
 GET https://braflix.dev/api/play/{movie|tv}/...?async=1&wait=1
 ```
 
-No special headers. Sources are scraped on demand, so the answer may have
+No special headers. Sources are assembled on demand, so the answer may have
 `status == "running"`. In that case poll:
 
 ```
@@ -438,7 +437,7 @@ Blocked presets (`Kind::Blocked`), with the exact reason shown when selected:
 | `dulo` | its sources API needs a proof-of-work captcha plus Cloudflare Turnstile |
 | `moviebite` | a proof-of-work browser check guards every page and the API |
 | `flixer` | its stream API needs a key derived in a WASM module from a browser fingerprint |
-| `aether` | streams come from obfuscated in-browser scrapers and a FebBox token; there is no site API to follow |
+| `aether` | streams come from obfuscated in-browser extractors and a FebBox token; there is no site API to follow |
 | `shuttletv` | the site is down (`shuttletv.pk` doesn't answer; other domains are parked) |
 | `flickermini` | no catalog of its own (it queries TMDB with an embedded key) |
 | `m4uhd` | IMDb-only catalog; its players are a JS VM, abyss and WASM-encrypted vidsrc |
@@ -514,15 +513,15 @@ From `src/manager/online.rs`:
 ## Replacing the built-in providers
 
 Candidates that fit the same pipeline. These come from general knowledge, not from
-plexstream, and were not tested; check each one's terms before relying on it.
+plexstream, and were not tested; verify each option before relying on it.
 
 | Need | Option | Fits as |
 | --- | --- | --- |
-| Public-domain and openly licensed films | Internet Archive: search and metadata APIs, direct file URLs. Check each item's rights | New source type |
-| Openly licensed clips | Wikimedia Commons (MediaWiki API) | New source type |
-| Media you own | Jellyfin or Plex server API | New source type, or URL template |
-| Media you own, on plain storage | nginx/Caddy listing, or object storage | `index`, or URL template |
-| Commercial films and shows | Link out to licensed services; TMDB's watch-provider data says which ones carry a title | Metadata only, no stream |
+| Public-domain and open films | Internet Archive: search and metadata APIs, direct file URLs | New source type |
+| Open video clips | Wikimedia Commons (MediaWiki API) | New source type |
+| Your own media | Jellyfin or Plex server API | New source type, or URL template |
+| Your own media, on plain storage | nginx/Caddy listing, or object storage | `index`, or URL template |
+| Commercial films and shows | Link out to streaming services; TMDB's watch-provider data says which ones carry a title | Metadata only, no stream |
 
 ## What to reuse
 

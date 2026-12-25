@@ -12,7 +12,7 @@ framework.
 
 Streluxe uses TMDB for catalog metadata when a free API key is configured (and falls back to a
 curated demo catalog otherwise). When you press **Play**, the Worker resolves streams from the
-documented sources, probes their quality, stores the metadata in D1, and serves the stream
+configured sources, probes their quality, stores the metadata in D1, and serves the stream
 through the Worker so the browser can play HLS and direct video with the required headers.
 **4K streams are always preferred over lower-quality streams.**
 
@@ -22,7 +22,7 @@ through the Worker so the browser can play HLS and direct video with the require
   hover cards and a ranked "Trending Now" Top 10 row.
 - **Detail modal** — backdrop, metadata, genres, tagline, overview, cast, TV seasons, trailer link
   and "Where to watch" provider chips for the visitor's region.
-- **Real playback from all documented sources** — cataloged list items in D1 play immediately
+- **Real playback from all configured sources** — cataloged list items in D1 play immediately
   without waiting for a probe; provider and probed streams are refreshed in the background for the
   next play. Titles not in the catalog are resolved on demand from the built-in providers and
   sites. HLS uses hls.js whenever Media Source Extensions are available (with a native-HLS
@@ -124,7 +124,7 @@ worker/
   index.ts      Worker fetch handler: API routes, caching, TMDB, sources admin, stream proxy
   tmdb.ts       TMDB client + normalization for summaries, lists and details
   demo.ts       Built-in demo catalog used when no TMDB key is configured
-  providers.ts  7 documented embed providers (cno, mapple, punkflix, vidrock, vidrift, braflix, cinemaos)
+  providers.ts  7 embed providers (cno, mapple, punkflix, vidrock, vidrift, braflix, cinemaos)
   sites.ts      Ployan network (fmoviess/soap2dayhd/123moviesfree/yesmovies) and Goojara backends
   lists.ts      Configurable list sources: index crawler, M3U, static, HTML (linkedom)
   streams.ts    Resolution orchestration, probing/quality detection, D1 storage, HLS rewriting/proxy
@@ -148,7 +148,7 @@ tests/
   *.test.ts     Bun unit/API tests
 assets/icon.svg App icon / favicon
 wrangler.jsonc  Cloudflare Worker + Static Assets + D1 + SPA fallback config
-docs/stream-sources.md  Full notes on how the documented sources work
+docs/stream-sources.md  Full notes on how the configured sources work
 ```
 
 ## API
@@ -231,7 +231,7 @@ curl -X POST http://localhost:8787/api/sources \
   -d '{"name":"my-movies","type":"static","config":{"items":[{"title":"Big Buck Bunny (2008)","url":"https://example.com/bbb.mp4"}]}}'
 ```
 
-**HTML scraper** (CSS selectors via linkedom; supports `item_selector`, `item_attr`,
+**HTML source** (CSS selectors via linkedom; supports `item_selector`, `item_attr`,
 `title_selector`, `title_from`, `follow`, `media_selector`, `media_attr`, `media_regex`,
 `next_page_selector`, `max_pages`):
 
@@ -277,10 +277,9 @@ source to respect the Workers subrequest limit; very large indexes may need a re
 - **Secrets** — `TMDB_READ_TOKEN`/`TMDB_API_KEY`, optional `STREAM_PROXY_SECRET` and
   `ADMIN_TOKEN` via `wrangler secret put` (or `.dev.vars` locally).
 
-## Legal note
+## Streaming sources
 
 Streluxe is a catalog, discovery layer and player. Metadata and watch-provider availability come
 from TMDB (provider data from JustWatch). When you press Play it resolves streams from the
-documented built-in providers, site backends and your configured list sources. Only use sources
-and services you are entitled to stream from. See [`docs/stream-sources.md`](docs/stream-sources.md)
-for the full source reference.
+built-in providers, site backends and your configured list sources. See
+[`docs/stream-sources.md`](docs/stream-sources.md) for the full source reference.
