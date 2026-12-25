@@ -5,6 +5,7 @@ import {
   deleteListSource,
   getListSourceRow,
   listListSources,
+  refreshAllListSources,
   refreshListSource,
   upsertListSource,
   type ListSourceInput,
@@ -136,6 +137,7 @@ async function handleApi(
       runtime: Number.isFinite(runtimeRaw) && runtimeRaw > 0 ? runtimeRaw : null,
       force: url.searchParams.get("refresh") === "1",
       origin: url.origin,
+      ctx,
     });
     return json(data, { headers: { "Cache-Control": "no-store" } });
   }
@@ -242,6 +244,7 @@ function checkAdmin(request: Request, env: Env): Response | null {
 async function handleSources(
   request: Request,
   env: Env,
+  ctx: ExecutionContext,
   url: URL,
   path: string,
 ): Promise<Response> {
@@ -283,6 +286,17 @@ async function handleSources(
     };
     try {
       const source = await upsertListSource(env, input);
+      const row = await getListSourceRow(env, source.id);
+      if (row && row.enabled) {
+        ctx.waitUntil(
+          refreshListSource(env, row).catch((error: unknown) => {
+            console.error(
+              `initial scan failed for ${source.name}:`,
+              error instanceof Error ? error.message : String(error),
+            );
+          }),
+        );
+      }
       return json({ source }, { status: 201 });
     } catch (error) {
       return json(
@@ -361,6 +375,24 @@ async function handleInternalProbe(request: Request, env: Env): Promise<Response
 }
 
 export default {
+  async scheduled(
+    _controller: ScheduledController,
+    env: Env,
+    ctx: ExecutionContext,
+  ): Promise<void> {
+    const task = refreshAllListSources(env)
+      .then((result) => {
+        console.log(`scheduled list scan: ${result.scanned} scanned, ${result.failed} failed`);
+      })
+      .catch((error: unknown) => {
+        console.error(
+          "scheduled list scan failed:",
+          error instanceof Error ? error.message : String(error),
+        );
+      });
+    ctx.waitUntil(task);
+  },
+
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/")) {
@@ -378,7 +410,7 @@ export default {
           return await handleSourceRefresh(request, env, Number(refreshMatch[1]));
         }
         if (path === "/api/sources" || /^\/api\/sources\/\d+$/.test(path)) {
-          return await handleSources(request, env, url, path);
+          return await handleSources(request, env, ctx, url, path);
         }
         return await handleApi(request, env, ctx);
       } catch (error) {

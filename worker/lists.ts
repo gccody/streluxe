@@ -480,6 +480,13 @@ export async function refreshListSource(
   return result.results ?? [];
 }
 
+async function readItems(env: Env, sourceId: number): Promise<ItemRow[]> {
+  const result = await env.DB.prepare("SELECT * FROM list_items WHERE source_id = ?")
+    .bind(sourceId)
+    .all<ItemRow>();
+  return result.results ?? [];
+}
+
 async function ensureScanned(
   env: Env,
   source: SourceRow,
@@ -490,12 +497,37 @@ async function ensureScanned(
     .first<{ scanned_at: number; item_count: number; error: string | null }>();
   const now = Math.floor(Date.now() / 1000);
   if (scan && now - scan.scanned_at < SCAN_TTL_SECONDS) {
-    const result = await env.DB.prepare("SELECT * FROM list_items WHERE source_id = ?")
-      .bind(source.id)
-      .all<ItemRow>();
-    return result.results ?? [];
+    return readItems(env, source.id);
   }
   return refreshListSource(env, source, budget);
+}
+
+export interface RefreshAllResult {
+  scanned: number;
+  failed: number;
+}
+
+/** Rescan every enabled list source. Used by the Cron Trigger and admin tools. */
+export async function refreshAllListSources(env: Env): Promise<RefreshAllResult> {
+  const result = await env.DB.prepare(
+    "SELECT * FROM list_sources WHERE enabled = 1 ORDER BY id",
+  ).all<SourceRow>();
+  const sources = result.results ?? [];
+  let scanned = 0;
+  let failed = 0;
+  for (const source of sources) {
+    try {
+      await refreshListSource(env, source, { remaining: REFRESH_SCAN_FETCH_BUDGET });
+      scanned++;
+    } catch (error) {
+      failed++;
+      console.error(
+        `scheduled scan failed for ${source.name}:`,
+        error instanceof Error ? error.message : String(error),
+      );
+    }
+  }
+  return { scanned, failed };
 }
 
 function normalizeName(value: string): string {
@@ -550,12 +582,19 @@ function matchesItem(
   return true;
 }
 
+export interface ResolveListOptions {
+  /** Crawl stale/unscanned sources now instead of reading the D1 catalog only. */
+  scan?: boolean;
+  budget?: ScanBudget;
+}
+
 export async function resolveListCandidates(
   env: Env,
   title: string,
   year: string | null,
   mediaType: MediaType,
   ep: Episode | null,
+  options: ResolveListOptions = {},
 ): Promise<{ candidates: Candidate[]; errors: { source: string; message: string }[] }> {
   const result = await env.DB.prepare(
     "SELECT * FROM list_sources WHERE enabled = 1 ORDER BY id",
@@ -563,11 +602,14 @@ export async function resolveListCandidates(
   const sources = result.results ?? [];
   const candidates: Candidate[] = [];
   const errors: { source: string; message: string }[] = [];
-  const scanBudget: ScanBudget = { remaining: WATCH_SCAN_FETCH_BUDGET };
+  const scanBudget: ScanBudget = options.budget ?? { remaining: WATCH_SCAN_FETCH_BUDGET };
+  const shouldScan = options.scan === true;
   await Promise.all(
     sources.map(async (source) => {
       try {
-        const items = await ensureScanned(env, source, scanBudget);
+        const items = shouldScan
+          ? await ensureScanned(env, source, scanBudget)
+          : await readItems(env, source.id);
         const matched = items
           .filter((item) => matchesItem(item.name, title, year, mediaType, ep))
           .sort((a, b) => b.quality - a.quality || a.name.localeCompare(b.name))

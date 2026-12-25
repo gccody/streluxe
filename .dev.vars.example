@@ -10,5 +10,5 @@ STREAM_PROXY_SECRET=
 # Optional: if set, POST/PUT/DELETE /api/sources and /api/sources/:id/refresh
 # require "Authorization: Bearer <ADMIN_TOKEN>".
 ADMIN_TOKEN=
-# Optional: seconds resolved stream metadata stays fresh in D1 (default 1800).
-STREAM_CACHE_TTL_SECONDS=1800
+# Optional: seconds resolved stream metadata stays fresh in D1 (default 86400 = 1 day).
+STREAM_CACHE_TTL_SECONDS=86400

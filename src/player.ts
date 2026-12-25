@@ -79,7 +79,7 @@ export function createPlayer(root: HTMLElement): PlayerController {
         <video class="player-video" id="player-video" controls playsinline preload="metadata"></video>
         <div class="player-overlay" id="player-overlay">
           <div class="player-spinner" aria-hidden="true"></div>
-          <p id="player-overlay-text">Finding the best streams…</p>
+          <p id="player-overlay-text">Starting playback…</p>
         </div>
       </div>
       <div class="player-info" id="player-info"></div>`;
