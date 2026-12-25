@@ -1,0 +1,14 @@
+# Copy to .dev.vars for local development (never commit .dev.vars).
+# Either a TMDB v4 read access token...
+TMDB_READ_TOKEN=
+# ...or a TMDB v3 API key. TMDB_READ_TOKEN wins when both are set.
+TMDB_API_KEY=
+# Optional: default watch-provider region when Cloudflare does not report one.
+TMDB_REGION=US
+# Optional: secret used to sign stream-proxy URLs (falls back to the TMDB key).
+STREAM_PROXY_SECRET=
+# Optional: if set, POST/PUT/DELETE /api/sources and /api/sources/:id/refresh
+# require "Authorization: Bearer <ADMIN_TOKEN>".
+ADMIN_TOKEN=
+# Optional: seconds resolved stream metadata stays fresh in D1 (default 1800).
+STREAM_CACHE_TTL_SECONDS=1800

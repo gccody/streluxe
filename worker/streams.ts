@@ -1,0 +1,1268 @@
+import type {
+  MediaType,
+  SourceError,
+  StreamFormat,
+  WatchResponse,
+  WatchStream,
+} from "../shared/types";
+import {
+  base64UrlDecode,
+  base64UrlEncode,
+  hmacSha256Base64Url,
+  textToBytes,
+  bytesToText,
+  timingSafeEqual,
+} from "./crypto";
+import { demoDetail } from "./demo";
+import type { Env } from "./env";
+import { absoluteUrl, fetchWithTimeout, type HeaderMap } from "./http";
+import { resolveListCandidates } from "./lists";
+import {
+  ALL_PROVIDERS,
+  parseQualityNumber,
+  PROVIDER_NAMES,
+  qualityFromUrl,
+  qualityLabel,
+  resolveProvider,
+  type Candidate,
+  type Episode,
+} from "./providers";
+import { resolveGoojara, resolvePloyan, PLOYAN_SITES } from "./sites";
+import { tmdbConfigured, tmdbDetail } from "./tmdb";
+
+export interface ProbedStream extends Candidate {
+  quality: number;
+  qualityLabel: string;
+  format: StreamFormat;
+  size: number | null;
+  duration: number | null;
+  bandwidth: number | null;
+  width: number | null;
+  height: number | null;
+}
+
+interface StreamRow {
+  id: number;
+  media_key: string;
+  media_type: MediaType;
+  tmdb_id: number;
+  season: number | null;
+  episode: number | null;
+  source: string;
+  provider: string;
+  label: string;
+  quality: number;
+  quality_label: string;
+  format: StreamFormat;
+  url: string;
+  headers: string;
+  size: number | null;
+  duration: number | null;
+  bandwidth: number | null;
+  width: number | null;
+  height: number | null;
+  checked_at: number;
+  created_at: number;
+  updated_at: number;
+}
+
+interface ResolveStateRow {
+  media_key: string;
+  resolved_at: number;
+  expires_at: number;
+  status: string;
+  errors: string;
+}
+
+export function mediaKey(mediaType: MediaType, tmdb: number, ep?: Episode | null): string {
+  return ep ? `tv:${tmdb}:${ep.season}:${ep.episode}` : `movie:${tmdb}`;
+}
+
+function guessFormat(candidate: Candidate): StreamFormat {
+  if (candidate.formatHint) return candidate.formatHint;
+  const lower = candidate.url.toLowerCase().split("?")[0] ?? "";
+  if (lower.endsWith(".m3u8") || lower.endsWith(".m3u")) return "hls";
+  if (lower.endsWith(".mkv")) return "mkv";
+  if (lower.endsWith(".mp4") || lower.endsWith(".m4v") || lower.endsWith(".webm")) return "mp4";
+  return "file";
+}
+
+export function parsePlaylistInfo(
+  text: string,
+  url: string,
+  label: string,
+  hintQuality = 0,
+): {
+  quality: number;
+  height: number | null;
+  width: number | null;
+  bandwidth: number | null;
+  duration: number | null;
+} {
+  const lines = text.split(/\r?\n/).map((line) => line.trim());
+  const variants: { height: number; width: number; bandwidth: number }[] = [];
+  let duration = 0;
+  let hasMediaSegments = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    if (line.startsWith("#EXT-X-STREAM-INF:")) {
+      const attrs = line.slice("#EXT-X-STREAM-INF:".length);
+      const resolution = attrs.match(/RESOLUTION=(\d+)x(\d+)/i);
+      const bandwidth = attrs.match(/BANDWIDTH=(\d+)/i);
+      const labelHeight = parseQualityNumber(attrs);
+      variants.push({
+        width: Number(resolution?.[1] ?? 0),
+        height: Number(resolution?.[2] ?? 0) || labelHeight,
+        bandwidth: Number(bandwidth?.[1] ?? 0),
+      });
+    } else if (line.startsWith("#EXTINF:")) {
+      hasMediaSegments = true;
+      const value = Number.parseFloat(line.slice("#EXTINF:".length));
+      if (Number.isFinite(value)) duration += value;
+    }
+  }
+  variants.sort((a, b) => b.height - a.height || b.bandwidth - a.bandwidth);
+  const best = variants[0];
+  const urlHeight = qualityFromUrl(url);
+  const labelHeight = parseQualityNumber(label);
+  const quality = Math.max(
+    best?.height ?? 0,
+    hintQuality || 0,
+    urlHeight,
+    labelHeight,
+  );
+  return {
+    quality,
+    height: best?.height || null,
+    width: best?.width || null,
+    bandwidth: best?.bandwidth || null,
+    duration: hasMediaSegments && duration > 0 ? duration : null,
+  };
+}
+
+function isPreview(duration: number | null, runtimeMinutes: number | null): boolean {
+  if (!duration || !runtimeMinutes || runtimeMinutes <= 0) return false;
+  return duration < runtimeMinutes * 60 * 0.6;
+}
+
+export async function probeCandidate(
+  candidate: Candidate,
+  runtimeMinutes?: number | null,
+): Promise<ProbedStream> {
+  const formatHint = guessFormat(candidate);
+  if (formatHint === "hls") {
+    const res = await fetchWithTimeout(candidate.url, {
+      headers: { ...candidate.headers },
+      timeoutMs: 8_000,
+    });
+    if (!res.ok) {
+      await res.body?.cancel();
+      throw new Error(`HTTP ${res.status}`);
+    }
+    const text = await res.text();
+    if (!/^\s*#EXTM3U/.test(text)) throw new Error("not an HLS playlist");
+    const finalUrl = res.url || candidate.url;
+    const info = parsePlaylistInfo(text, finalUrl, candidate.label, candidate.hintQuality ?? 0);
+    if (isPreview(info.duration, runtimeMinutes ?? null)) {
+      throw new Error(`only ${Math.round((info.duration ?? 0) / 60)} min long (a preview?)`);
+    }
+    return {
+      ...candidate,
+      url: finalUrl,
+      quality: info.quality,
+      qualityLabel:
+        info.quality > 0
+          ? qualityLabel(info.quality)
+          : candidate.hintQualityLabel || "HLS",
+      format: "hls",
+      size: null,
+      duration: info.duration,
+      bandwidth: info.bandwidth,
+      width: info.width,
+      height: info.height,
+    };
+  }
+
+  const res = await fetchWithTimeout(candidate.url, {
+    headers: { ...candidate.headers, Range: "bytes=0-0" },
+    timeoutMs: 8_000,
+  });
+  if (!res.ok) {
+    await res.body?.cancel();
+    throw new Error(`HTTP ${res.status}`);
+  }
+  const contentType = res.headers.get("content-type") ?? "";
+  if (contentType.toLowerCase().includes("text/html")) {
+    await res.body?.cancel();
+    throw new Error("returned an HTML page");
+  }
+  // Some providers hide an HLS playlist behind an extension-less URL (for
+  // example Braflix's /v/<id>/stream), detected only by its content type.
+  if (contentType.toLowerCase().includes("mpegurl")) {
+    const text = await res.text();
+    if (!/^\s*#EXTM3U/.test(text)) throw new Error("not an HLS playlist");
+    const finalUrl = res.url || candidate.url;
+    const info = parsePlaylistInfo(text, finalUrl, candidate.label, candidate.hintQuality ?? 0);
+    if (isPreview(info.duration, runtimeMinutes ?? null)) {
+      throw new Error(`only ${Math.round((info.duration ?? 0) / 60)} min long (a preview?)`);
+    }
+    return {
+      ...candidate,
+      url: finalUrl,
+      quality: info.quality,
+      qualityLabel:
+        info.quality > 0
+          ? qualityLabel(info.quality)
+          : candidate.hintQualityLabel || "HLS",
+      format: "hls",
+      size: null,
+      duration: info.duration,
+      bandwidth: info.bandwidth,
+      width: info.width,
+      height: info.height,
+    };
+  }
+  const contentRange = res.headers.get("content-range") ?? "";
+  const rangeMatch = contentRange.match(/\/(\d+)\s*$/);
+  const contentLength = Number(res.headers.get("content-length") ?? 0);
+  const size = rangeMatch ? Number(rangeMatch[1]) : contentLength > 0 ? contentLength : null;
+  const finalUrl = res.url || candidate.url;
+  await res.body?.cancel();
+  const quality = Math.max(
+    candidate.hintQuality ?? 0,
+    parseQualityNumber(candidate.label),
+    qualityFromUrl(finalUrl),
+  );
+  let format = formatHint;
+  if (format === "file") {
+    const ct = contentType.toLowerCase();
+    if (ct.includes("matroska")) format = "mkv";
+    else if (ct.includes("mp4") || ct.includes("webm")) format = "mp4";
+  }
+  return {
+    ...candidate,
+    url: finalUrl,
+    format,
+    quality,
+    qualityLabel: quality > 0 ? qualityLabel(quality) : candidate.hintQualityLabel || "Direct",
+    size: Number.isFinite(size ?? NaN) ? size : null,
+    duration: null,
+    bandwidth: null,
+    width: null,
+    height: null,
+  };
+}
+
+async function mapLimit<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<R>,
+): Promise<PromiseSettledResult<R>[]> {
+  const results: PromiseSettledResult<R>[] = new Array(items.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (next < items.length) {
+      const index = next++;
+      try {
+        results[index] = { status: "fulfilled", value: await fn(items[index]!) };
+      } catch (reason) {
+        results[index] = { status: "rejected", reason };
+      }
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+interface CollectResult {
+  candidates: Candidate[];
+  errors: SourceError[];
+}
+
+interface MediaRef {
+  key: string;
+  mediaType: MediaType;
+  tmdb: number;
+  ep: Episode | null;
+}
+
+const MAX_PROBE_CANDIDATES = 36;
+const LOCAL_PROBE_LIMIT = 10;
+
+async function collectAllCandidates(
+  env: Env,
+  mediaType: MediaType,
+  tmdb: number,
+  ep: Episode | null,
+  title: string | null,
+  year: string | null,
+): Promise<CollectResult> {
+  const candidates: Candidate[] = [];
+  const errors: SourceError[] = [];
+
+  const collect = async (
+    source: string,
+    fn: () => Promise<Candidate[]>,
+  ): Promise<void> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const found = await Promise.race([
+        fn(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("timed out")), 15_000);
+        }),
+      ]);
+      if (!found.length) errors.push({ source, message: "nothing offered" });
+      candidates.push(...found);
+    } catch (error) {
+      errors.push({
+        source,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
+
+  const tasks: Promise<void>[] = [];
+  for (const provider of ALL_PROVIDERS) {
+    tasks.push(
+      collect(provider, () => resolveProvider(provider, tmdb, ep)),
+    );
+  }
+  if (title) {
+    for (const site of PLOYAN_SITES) {
+      tasks.push(
+        collect(`ployan:${site.id}`, () =>
+          resolvePloyan(site, title, year, mediaType, ep),
+        ),
+      );
+    }
+    tasks.push(collect("goojara", () => resolveGoojara(title, year, mediaType, ep)));
+  }
+  if (env.DB) {
+    tasks.push(
+      (async () => {
+        try {
+          const list = await resolveListCandidates(
+            env,
+            title ?? "",
+            year,
+            mediaType,
+            ep,
+          );
+          candidates.push(...list.candidates);
+          errors.push(...list.errors);
+        } catch (error) {
+          errors.push({
+            source: "list",
+            message: error instanceof Error ? error.message : String(error),
+          });
+        }
+      })(),
+    );
+  }
+  await Promise.all(tasks);
+
+  // Deduplicate candidate URLs while keeping the first source that offered one.
+  const seen = new Set<string>();
+  const unique: Candidate[] = [];
+  for (const candidate of candidates) {
+    const key = candidate.url;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(candidate);
+  }
+
+  return { candidates: unique, errors };
+}
+
+/**
+ * Pick candidates for probing with fair coverage across sources: sort each
+ * source's offers by hinted quality, then take one per source per round.
+ */
+function selectProbeCandidates(candidates: Candidate[], limit: number): Candidate[] {
+  if (candidates.length <= limit) return candidates;
+  const groups = new Map<string, Candidate[]>();
+  for (const candidate of candidates) {
+    const group = groups.get(candidate.source);
+    if (group) group.push(candidate);
+    else groups.set(candidate.source, [candidate]);
+  }
+  const ordered = [...groups.entries()]
+    .map(([source, items]) => ({
+      source,
+      items: items
+        .slice()
+        .sort((a, b) => (b.hintQuality ?? 0) - (a.hintQuality ?? 0)),
+    }))
+    .sort(
+      (a, b) =>
+        (b.items[0]?.hintQuality ?? 0) - (a.items[0]?.hintQuality ?? 0) ||
+        a.source.localeCompare(b.source),
+    );
+  const out: Candidate[] = [];
+  let round = 0;
+  while (out.length < limit) {
+    let added = false;
+    for (const group of ordered) {
+      const candidate = group.items[round];
+      if (!candidate) continue;
+      out.push(candidate);
+      added = true;
+      if (out.length >= limit) break;
+    }
+    if (!added) break;
+    round++;
+  }
+  return out;
+}
+
+async function probeCandidates(
+  candidates: Candidate[],
+  runtime: number | null,
+): Promise<{ probed: ProbedStream[]; errors: SourceError[] }> {
+  const selected = selectProbeCandidates(candidates, MAX_PROBE_CANDIDATES);
+  const settled = await mapLimit(selected, 12, (candidate) =>
+    probeCandidate(candidate, runtime),
+  );
+  const probed: ProbedStream[] = [];
+  const errors: SourceError[] = [];
+  settled.forEach((result, index) => {
+    const candidate = selected[index]!;
+    if (result.status === "fulfilled") {
+      probed.push(result.value);
+    } else {
+      errors.push({
+        source: candidate.source,
+        message: `${candidate.label || "stream"}: ${
+          result.reason instanceof Error ? result.reason.message : String(result.reason)
+        }`,
+      });
+    }
+  });
+  probed.sort(
+    (a, b) =>
+      b.quality - a.quality ||
+      (b.height ?? 0) - (a.height ?? 0) ||
+      (b.bandwidth ?? 0) - (a.bandwidth ?? 0) ||
+      a.source.localeCompare(b.source),
+  );
+  return { probed, errors };
+}
+
+async function titleMetadata(
+  env: Env,
+  mediaType: MediaType,
+  tmdb: number,
+  titleHint: string | null,
+  yearHint: string | null,
+  runtimeHint: number | null,
+): Promise<{ title: string | null; year: string | null; runtime: number | null }> {
+  let title = titleHint?.trim() || null;
+  let year = yearHint?.trim() || null;
+  let runtime = runtimeHint;
+  if ((!title || runtime === null) && tmdbConfigured(env)) {
+    try {
+      const region = env.TMDB_REGION?.toUpperCase() || "US";
+      const detail = await tmdbDetail(env, mediaType, tmdb, region);
+      if (detail) {
+        title ??= detail.title;
+        year ??= detail.year;
+        runtime ??= detail.runtime;
+      }
+    } catch {
+      // Demo fallback or hints still work without TMDB.
+    }
+  }
+  if (!title) {
+    const demo = demoDetail(mediaType, tmdb);
+    if (demo) {
+      title = demo.title;
+      year ??= demo.year;
+      runtime ??= demo.runtime;
+    }
+  }
+  return { title, year, runtime };
+}
+
+function rowToWatchStream(row: StreamRow): WatchStream {
+  return {
+    id: row.id,
+    source: row.source,
+    provider: row.provider,
+    label: row.label,
+    quality: row.quality,
+    qualityLabel: row.quality_label,
+    format: row.format,
+    playUrl: `/api/stream/${row.id}`,
+    url: row.url,
+    size: row.size,
+    duration: row.duration,
+    bandwidth: row.bandwidth,
+    width: row.width,
+    height: row.height,
+    checkedAt: row.checked_at,
+  };
+}
+
+function parseErrors(raw: string | null | undefined): SourceError[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? (parsed as SourceError[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function selectStreams(env: Env, key: string): Promise<StreamRow[]> {
+  const result = await env.DB.prepare(
+    "SELECT * FROM streams WHERE media_key = ? ORDER BY quality DESC, id",
+  )
+    .bind(key)
+    .all<StreamRow>();
+  return result.results ?? [];
+}
+
+async function storeResolvedStreams(
+  env: Env,
+  media: {
+    key: string;
+    mediaType: MediaType;
+    tmdb: number;
+    ep: Episode | null;
+  },
+  streams: ProbedStream[],
+  errors: SourceError[],
+  resolvedAt: number,
+  ttlSeconds: number,
+): Promise<void> {
+  const now = resolvedAt;
+  const expiresAt = now + ttlSeconds;
+  const statements: D1PreparedStatement[] = [
+    env.DB.prepare("DELETE FROM streams WHERE media_key = ?").bind(media.key),
+  ];
+  for (const stream of streams) {
+    statements.push(
+      env.DB.prepare(
+        `INSERT OR REPLACE INTO streams
+          (media_key, media_type, tmdb_id, season, episode, source, provider, label,
+           quality, quality_label, format, url, headers, size, duration, bandwidth,
+           width, height, checked_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(
+        media.key,
+        media.mediaType,
+        media.tmdb,
+        media.ep?.season ?? null,
+        media.ep?.episode ?? null,
+        stream.source,
+        stream.provider,
+        stream.label,
+        stream.quality,
+        stream.qualityLabel,
+        stream.format,
+        stream.url,
+        JSON.stringify(stream.headers ?? {}),
+        stream.size,
+        stream.duration,
+        stream.bandwidth,
+        stream.width,
+        stream.height,
+        now,
+        now,
+        now,
+      ),
+    );
+  }
+  statements.push(
+    env.DB.prepare(
+      `INSERT INTO resolve_state (media_key, resolved_at, expires_at, status, errors)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(media_key) DO UPDATE SET
+         resolved_at = excluded.resolved_at,
+         expires_at = excluded.expires_at,
+         status = excluded.status,
+         errors = excluded.errors`,
+    ).bind(
+      media.key,
+      now,
+      expiresAt,
+      streams.length ? "ready" : "empty",
+      JSON.stringify(errors.slice(0, 40)),
+    ),
+  );
+  for (let i = 0; i < statements.length; i += 25) {
+    await env.DB.batch(statements.slice(i, i + 25));
+  }
+}
+
+interface FinalizeResult {
+  streams: WatchStream[];
+  errors: SourceError[];
+  expiresAt: number;
+}
+
+async function finalizeResolution(
+  env: Env,
+  media: MediaRef,
+  probed: ProbedStream[],
+  errors: SourceError[],
+  resolvedAt: number,
+  ttlSeconds: number,
+): Promise<FinalizeResult> {
+  if (probed.length > 0) {
+    await storeResolvedStreams(env, media, probed, errors, resolvedAt, ttlSeconds);
+    const rows = await selectStreams(env, media.key);
+    return {
+      streams: rows.map(rowToWatchStream),
+      errors,
+      expiresAt: resolvedAt + ttlSeconds,
+    };
+  }
+
+  // Nothing found: keep any previous stream rows in case they still play, but
+  // mark the lookup as empty briefly so we do not hammer every provider.
+  const existing = await selectStreams(env, media.key);
+  const shortTtl = 300;
+  if (existing.length === 0) {
+    await env.DB.prepare("DELETE FROM streams WHERE media_key = ?").bind(media.key).run();
+  }
+  await env.DB.prepare(
+    `INSERT INTO resolve_state (media_key, resolved_at, expires_at, status, errors)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(media_key) DO UPDATE SET
+       resolved_at = excluded.resolved_at,
+       expires_at = excluded.expires_at,
+       status = excluded.status,
+       errors = excluded.errors`,
+  )
+    .bind(
+      media.key,
+      resolvedAt,
+      resolvedAt + shortTtl,
+      "empty",
+      JSON.stringify(errors.slice(0, 40)),
+    )
+    .run();
+  return {
+    streams: existing.map(rowToWatchStream),
+    errors,
+    expiresAt: resolvedAt + shortTtl,
+  };
+}
+
+export interface ProbePayload {
+  key: string;
+  mediaType: MediaType;
+  tmdb: number;
+  ep: Episode | null;
+  runtime: number | null;
+  candidates: Candidate[];
+  errors: SourceError[];
+  resolvedAt: number;
+  ttlSeconds: number;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+export function parseProbePayload(body: unknown): ProbePayload {
+  const raw = asRecord(body);
+  if (!raw) throw new Error("probe payload must be an object");
+  const key = raw.key;
+  const mediaType = raw.mediaType;
+  const tmdb = raw.tmdb;
+  if (typeof key !== "string" || !key) throw new Error("probe payload: bad key");
+  if (mediaType !== "movie" && mediaType !== "tv") {
+    throw new Error("probe payload: bad mediaType");
+  }
+  if (typeof tmdb !== "number" || !Number.isInteger(tmdb) || tmdb <= 0) {
+    throw new Error("probe payload: bad tmdb id");
+  }
+  let ep: Episode | null = null;
+  if (raw.ep !== null && raw.ep !== undefined) {
+    const epRaw = asRecord(raw.ep);
+    if (
+      !epRaw ||
+      typeof epRaw.season !== "number" ||
+      typeof epRaw.episode !== "number" ||
+      !Number.isInteger(epRaw.season) ||
+      !Number.isInteger(epRaw.episode)
+    ) {
+      throw new Error("probe payload: bad episode");
+    }
+    ep = { season: epRaw.season, episode: epRaw.episode };
+  }
+  const runtime =
+    typeof raw.runtime === "number" && Number.isFinite(raw.runtime)
+      ? raw.runtime
+      : null;
+  const resolvedAt =
+    typeof raw.resolvedAt === "number" && Number.isFinite(raw.resolvedAt)
+      ? Math.floor(raw.resolvedAt)
+      : 0;
+  const ttlSeconds =
+    typeof raw.ttlSeconds === "number" && Number.isFinite(raw.ttlSeconds)
+      ? Math.max(1, Math.min(86_400, Math.floor(raw.ttlSeconds)))
+      : 1800;
+  if (resolvedAt <= 0) throw new Error("probe payload: bad timestamp");
+  if (!Array.isArray(raw.candidates) || raw.candidates.length > 200) {
+    throw new Error("probe payload: bad candidates");
+  }
+  const candidates: Candidate[] = [];
+  for (const entry of raw.candidates) {
+    const item = asRecord(entry);
+    if (
+      !item ||
+      typeof item.source !== "string" ||
+      typeof item.provider !== "string" ||
+      typeof item.label !== "string" ||
+      typeof item.url !== "string" ||
+      !/^https?:\/\//i.test(item.url)
+    ) {
+      throw new Error("probe payload: bad candidate");
+    }
+    const headers: Record<string, string> = {};
+    const headersRaw = asRecord(item.headers);
+    if (headersRaw) {
+      for (const [name, value] of Object.entries(headersRaw)) {
+        if (typeof value === "string") headers[name] = value;
+      }
+    }
+    const formatHint =
+      item.formatHint === "hls" ||
+      item.formatHint === "mp4" ||
+      item.formatHint === "mkv" ||
+      item.formatHint === "file"
+        ? item.formatHint
+        : undefined;
+    const candidate: Candidate = {
+      source: item.source,
+      provider: item.provider,
+      label: item.label,
+      url: item.url,
+      headers,
+    };
+    if (formatHint) candidate.formatHint = formatHint;
+    if (typeof item.hintQuality === "number" && Number.isFinite(item.hintQuality)) {
+      candidate.hintQuality = item.hintQuality;
+    }
+    if (typeof item.hintQualityLabel === "string") {
+      candidate.hintQualityLabel = item.hintQualityLabel;
+    }
+    candidates.push(candidate);
+  }
+  const errors: SourceError[] = [];
+  if (Array.isArray(raw.errors)) {
+    for (const entry of raw.errors) {
+      const item = asRecord(entry);
+      if (item && typeof item.source === "string" && typeof item.message === "string") {
+        errors.push({ source: item.source, message: item.message });
+      }
+    }
+  }
+  return {
+    key,
+    mediaType,
+    tmdb,
+    ep,
+    runtime,
+    candidates,
+    errors,
+    resolvedAt,
+    ttlSeconds,
+  };
+}
+
+export function probeSecret(env: Env): string {
+  return `${proxySecret(env)}:probe`;
+}
+
+export async function probeSignature(env: Env, body: string): Promise<string> {
+  return hmacSha256Base64Url(probeSecret(env), `probe:${body}`);
+}
+
+export async function handleProbePayload(
+  env: Env,
+  payload: ProbePayload,
+): Promise<FinalizeResult> {
+  const { probed, errors: probeErrors } = await probeCandidates(
+    payload.candidates,
+    payload.runtime,
+  );
+  const media: MediaRef = {
+    key: payload.key,
+    mediaType: payload.mediaType,
+    tmdb: payload.tmdb,
+    ep: payload.ep,
+  };
+  return finalizeResolution(
+    env,
+    media,
+    probed,
+    [...payload.errors, ...probeErrors],
+    payload.resolvedAt,
+    payload.ttlSeconds,
+  );
+}
+
+async function callRemoteProbe(
+  env: Env,
+  origin: string | null,
+  payload: ProbePayload,
+): Promise<FinalizeResult | null> {
+  if (!origin) return null;
+  const body = JSON.stringify(payload);
+  const sig = await probeSignature(env, body);
+  try {
+    const res = await fetchWithTimeout(`${origin}/api/internal/probe`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-streluxe-probe": sig,
+      },
+      body,
+      timeoutMs: 45_000,
+    });
+    if (!res.ok) {
+      await res.body?.cancel();
+      console.warn(`probe worker returned HTTP ${res.status}`);
+      return null;
+    }
+    const data = (await res.json()) as Partial<FinalizeResult>;
+    if (
+      !data ||
+      !Array.isArray(data.streams) ||
+      !Array.isArray(data.errors) ||
+      typeof data.expiresAt !== "number"
+    ) {
+      return null;
+    }
+    return {
+      streams: data.streams,
+      errors: data.errors,
+      expiresAt: data.expiresAt,
+    };
+  } catch (error) {
+    console.warn(
+      "probe worker fetch failed",
+      error instanceof Error ? error.message : String(error),
+    );
+    return null;
+  }
+}
+
+export async function resolveWatch(
+  env: Env,
+  params: {
+    mediaType: MediaType;
+    tmdb: number;
+    ep: Episode | null;
+    title?: string | null;
+    year?: string | null;
+    runtime?: number | null;
+    force?: boolean;
+    origin?: string | null;
+  },
+): Promise<WatchResponse> {
+  const key = mediaKey(params.mediaType, params.tmdb, params.ep);
+  const media: MediaRef = {
+    key,
+    mediaType: params.mediaType,
+    tmdb: params.tmdb,
+    ep: params.ep,
+  };
+  const now = Math.floor(Date.now() / 1000);
+  const stateRow = await env.DB.prepare("SELECT * FROM resolve_state WHERE media_key = ?")
+    .bind(key)
+    .first<ResolveStateRow>();
+  const existing = await selectStreams(env, key);
+  const fresh =
+    !params.force &&
+    stateRow &&
+    stateRow.expires_at > now &&
+    (existing.length > 0 || stateRow.status === "empty");
+
+  let title = params.title?.trim() || null;
+  let year = params.year?.trim() || null;
+  let runtime = params.runtime ?? null;
+  if (!fresh && (!title || runtime === null)) {
+    const meta = await titleMetadata(
+      env,
+      params.mediaType,
+      params.tmdb,
+      title,
+      year,
+      runtime,
+    );
+    title = meta.title;
+    year = meta.year;
+    runtime = meta.runtime;
+  }
+  if (fresh) {
+    return {
+      mediaType: params.mediaType,
+      id: params.tmdb,
+      season: params.ep?.season ?? null,
+      episode: params.ep?.episode ?? null,
+      title,
+      streams: existing.map(rowToWatchStream),
+      errors: parseErrors(stateRow?.errors),
+      cached: true,
+      resolvedAt: stateRow!.resolved_at,
+      expiresAt: stateRow!.expires_at,
+    };
+  }
+
+  const defaultTtl = Number.parseInt(env.STREAM_CACHE_TTL_SECONDS ?? "", 10);
+  const ttl = Number.isFinite(defaultTtl) && defaultTtl > 0 ? defaultTtl : 1800;
+  const resolvedAt = now;
+  const collected = await collectAllCandidates(
+    env,
+    params.mediaType,
+    params.tmdb,
+    params.ep,
+    title,
+    year,
+  );
+
+  let result: FinalizeResult | null = null;
+  if (collected.candidates.length > 0) {
+    const payload: ProbePayload = {
+      key,
+      mediaType: params.mediaType,
+      tmdb: params.tmdb,
+      ep: params.ep,
+      runtime,
+      candidates: collected.candidates,
+      errors: collected.errors,
+      resolvedAt,
+      ttlSeconds: ttl,
+    };
+    // Probing runs in a second Worker invocation when possible, so source
+    // resolution and candidate probing each stay within the free-plan
+    // subrequest budget while every source is still queried and checked.
+    result = await callRemoteProbe(env, params.origin ?? null, payload);
+    if (!result) {
+      const localCandidates = selectProbeCandidates(
+        collected.candidates,
+        LOCAL_PROBE_LIMIT,
+      );
+      const { probed, errors: probeErrors } = await probeCandidates(
+        localCandidates,
+        runtime,
+      );
+      result = await finalizeResolution(
+        env,
+        media,
+        probed,
+        [...collected.errors, ...probeErrors],
+        resolvedAt,
+        ttl,
+      );
+    }
+  } else {
+    result = await finalizeResolution(
+      env,
+      media,
+      [],
+      collected.errors,
+      resolvedAt,
+      ttl,
+    );
+  }
+
+  return {
+    mediaType: params.mediaType,
+    id: params.tmdb,
+    season: params.ep?.season ?? null,
+    episode: params.ep?.episode ?? null,
+    title,
+    streams: result.streams,
+    errors: result.errors,
+    cached: false,
+    resolvedAt,
+    expiresAt: result.expiresAt,
+  };
+}
+
+// ---------- Stream proxy ----------
+
+function proxySecret(env: Env): string {
+  return (
+    env.STREAM_PROXY_SECRET ||
+    env.TMDB_API_KEY ||
+    env.TMDB_READ_TOKEN ||
+    "streluxe-local-stream-proxy"
+  );
+}
+
+async function streamProxyUrl(
+  env: Env,
+  streamId: number,
+  upstreamUrl: string,
+): Promise<string> {
+  const encoded = base64UrlEncode(textToBytes(upstreamUrl));
+  const sig = await hmacSha256Base64Url(proxySecret(env), `${streamId}:${upstreamUrl}`);
+  return `/api/stream/${streamId}?u=${encodeURIComponent(encoded)}&s=${encodeURIComponent(sig)}`;
+}
+
+export async function rewritePlaylist(
+  env: Env,
+  streamId: number,
+  playlist: string,
+  baseUrl: string,
+): Promise<string> {
+  const lines = playlist.split(/\r?\n/);
+  const out: string[] = [];
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) {
+      out.push("");
+      continue;
+    }
+    if (line.startsWith("#")) {
+      // Rewrite URI="..." attributes (keys, init maps, alternate renditions).
+      let rewritten = line;
+      const uriRe = /URI="([^"]+)"/g;
+      const matches = [...line.matchAll(uriRe)];
+      if (matches.length) {
+        for (const match of matches) {
+          const uri = match[1]!;
+          let absolute: string;
+          try {
+            absolute = absoluteUrl(baseUrl, uri);
+          } catch {
+            continue;
+          }
+          const proxied = await streamProxyUrl(env, streamId, absolute);
+          rewritten = rewritten.replace(`URI="${uri}"`, `URI="${proxied}"`);
+        }
+      }
+      out.push(rewritten);
+    } else {
+      let absolute: string;
+      try {
+        absolute = absoluteUrl(baseUrl, line);
+      } catch {
+        out.push(line);
+        continue;
+      }
+      out.push(await streamProxyUrl(env, streamId, absolute));
+    }
+  }
+  return `${out.join("\n")}\n`;
+}
+
+async function getStreamRow(env: Env, id: number): Promise<StreamRow | null> {
+  return env.DB.prepare("SELECT * FROM streams WHERE id = ?").bind(id).first<StreamRow>();
+}
+
+function parseStoredHeaders(raw: string): HeaderMap {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as HeaderMap)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Some HLS providers wrap MPEG-TS segments in a tiny animated PNG whose `tsDa`
+ * chunk contains the real transport stream. Browsers reject the PNG bytes as
+ * video, so extract the TS payload before serving the segment.
+ */
+export function extractTsFromPng(buffer: ArrayBuffer): Uint8Array | null {
+  const bytes = new Uint8Array(buffer);
+  if (bytes.length < 24) return null;
+  const pngSignature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  for (let i = 0; i < pngSignature.length; i++) {
+    if (bytes[i] !== pngSignature[i]) return null;
+  }
+  const view = new DataView(buffer);
+  let pos = 8;
+  while (pos + 12 <= bytes.length) {
+    const length = view.getUint32(pos);
+    const type = String.fromCharCode(
+      bytes[pos + 4]!,
+      bytes[pos + 5]!,
+      bytes[pos + 6]!,
+      bytes[pos + 7]!,
+    );
+    const dataStart = pos + 8;
+    if (type === "tsDa") {
+      if (length > 0 && dataStart + length <= bytes.length) {
+        return bytes.subarray(dataStart, dataStart + length);
+      }
+      break;
+    }
+    if (type === "IEND") break;
+    const next = dataStart + length + 4;
+    if (length > bytes.length || next <= pos) break;
+    pos = next;
+  }
+  // Fallback: find a run of 188-byte-aligned TS sync bytes near the start.
+  const limit = Math.min(1024, bytes.length - 188 * 3);
+  for (let i = 0; i < limit; i++) {
+    if (
+      bytes[i] === 0x47 &&
+      bytes[i + 188] === 0x47 &&
+      bytes[i + 376] === 0x47
+    ) {
+      return bytes.subarray(i);
+    }
+  }
+  return null;
+}
+
+export async function handleStreamProxy(
+  request: Request,
+  env: Env,
+  streamId: number,
+): Promise<Response> {
+  const row = await getStreamRow(env, streamId);
+  if (!row) return new Response("Stream not found", { status: 404 });
+  const url = new URL(request.url);
+  const encoded = url.searchParams.get("u");
+  let upstreamUrl = row.url;
+  if (encoded) {
+    try {
+      const candidate = bytesToText(base64UrlDecode(encoded));
+      if (!/^https?:\/\//i.test(candidate)) throw new Error("bad URL");
+      const sig = url.searchParams.get("s") ?? "";
+      const expected = await hmacSha256Base64Url(
+        proxySecret(env),
+        `${streamId}:${candidate}`,
+      );
+      if (!(await timingSafeEqual(sig, expected))) {
+        return new Response("Bad stream signature", { status: 403 });
+      }
+      upstreamUrl = candidate;
+    } catch {
+      return new Response("Bad stream URL", { status: 400 });
+    }
+  }
+
+  const baseHeaders = parseStoredHeaders(row.headers);
+  const range = request.headers.get("range");
+  const headers: HeaderMap = { ...baseHeaders };
+  // HLS playlists/segments are small and may be PNG-polyglot wrappers, so only
+  // direct files need Range forwarding (for seeking).
+  if (range && row.format !== "hls") headers.Range = range;
+  const method = request.method === "HEAD" ? "HEAD" : "GET";
+
+  let upstream: Response;
+  try {
+    upstream = await fetchWithTimeout(upstreamUrl, {
+      headers,
+      method,
+      redirect: "follow",
+      timeoutMs: 25_000,
+    });
+  } catch (error) {
+    return new Response(`Upstream error: ${error instanceof Error ? error.message : String(error)}`, {
+      status: 502,
+    });
+  }
+
+  const finalUrl = upstream.url || upstreamUrl;
+  const contentType = upstream.headers.get("content-type") ?? "";
+  const contentTypeLower = contentType.toLowerCase();
+  const lowerPath = new URL(finalUrl).pathname.toLowerCase();
+  const initialRequest = !encoded;
+  const looksLikePlaylist =
+    lowerPath.endsWith(".m3u8") ||
+    lowerPath.endsWith(".m3u") ||
+    contentTypeLower.includes("mpegurl");
+  const isPlaylist =
+    row.format === "hls"
+      ? initialRequest || looksLikePlaylist
+      : looksLikePlaylist;
+
+  if (isPlaylist && upstream.ok) {
+    const text = await upstream.text();
+    if (/^\s*#EXTM3U/.test(text)) {
+      const rewritten = await rewritePlaylist(env, streamId, text, finalUrl);
+      return new Response(method === "HEAD" ? null : rewritten, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/vnd.apple.mpegurl; charset=utf-8",
+          "Cache-Control": "public, max-age=30",
+          "Access-Control-Allow-Origin": "*",
+        },
+      });
+    }
+    return new Response(method === "HEAD" ? null : text, {
+      status: upstream.status,
+      headers: {
+        "Content-Type": contentType || "application/octet-stream",
+        "Cache-Control": "public, max-age=60",
+        "Access-Control-Allow-Origin": "*",
+      },
+    });
+  }
+
+  // Some HLS providers serve MPEG-TS segments with an image content-type,
+  // either raw or wrapped in a PNG polyglot. Extract the TS bytes for browsers.
+  if (row.format === "hls" && upstream.ok && contentType.toLowerCase().startsWith("image/")) {
+    const buffer = await upstream.arrayBuffer();
+    const ts = extractTsFromPng(buffer);
+    if (ts) {
+      const body = ts.buffer.slice(ts.byteOffset, ts.byteOffset + ts.byteLength) as ArrayBuffer;
+      return new Response(method === "HEAD" ? null : body, {
+        status: 200,
+        headers: {
+          "Content-Type": "video/mp2t",
+          "Content-Length": String(body.byteLength),
+          "Cache-Control": "public, max-age=600",
+          "Access-Control-Allow-Origin": "*",
+        },
+      });
+    }
+    return new Response(method === "HEAD" ? null : buffer, {
+      status: upstream.status,
+      headers: {
+        "Content-Type": "video/mp2t",
+        "Content-Length": String(buffer.byteLength),
+        "Cache-Control": "public, max-age=600",
+        "Access-Control-Allow-Origin": "*",
+      },
+    });
+  }
+
+  const responseHeaders = new Headers();
+  for (const name of [
+    "content-type",
+    "content-length",
+    "content-range",
+    "accept-ranges",
+    "last-modified",
+    "etag",
+  ]) {
+    const value = upstream.headers.get(name);
+    if (value) responseHeaders.set(name, value);
+  }
+  if (!responseHeaders.has("cache-control")) {
+    responseHeaders.set(
+      "cache-control",
+      row.format === "hls" ? "public, max-age=600" : "public, max-age=60",
+    );
+  }
+  responseHeaders.set("access-control-allow-origin", "*");
+  return new Response(upstream.body, {
+    status: upstream.status,
+    statusText: upstream.statusText,
+    headers: responseHeaders,
+  });
+}
+
+export async function listProviders(): Promise<{ id: string; name: string }[]> {
+  return ALL_PROVIDERS.map((id) => ({ id, name: PROVIDER_NAMES[id] }));
+}

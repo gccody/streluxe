@@ -1,5 +1,272 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+<p align="center">
+  <img src="assets/icon.svg" width="72" height="72" alt="Streluxe icon">
+</p>
 
 # Streluxe
 
-Created in [T3 Code](https://t3.codes).
+A fast, Netflix-style movie and TV catalog written in **TypeScript** and built on
+**Cloudflare serverless**: a single Cloudflare Worker serves a small API, the site's static
+frontend (Cloudflare Workers Static Assets), a D1-backed stream metadata store and a signed
+stream proxy. The frontend is bundled with **Bun** into one JavaScript file with no UI
+framework.
+
+Streluxe uses TMDB for catalog metadata when a free API key is configured (and falls back to a
+curated demo catalog otherwise). When you press **Play**, the Worker resolves streams from the
+documented sources, probes their quality, stores the metadata in D1, and serves the stream
+through the Worker so the browser can play HLS and direct video with the required headers.
+**4K streams are always preferred over lower-quality streams.**
+
+## Features
+
+- **Netflix-style browsing** — cinematic hero carousel, horizontal rows with arrow controls,
+  hover cards and a ranked "Trending Now" Top 10 row.
+- **Detail modal** — backdrop, metadata, genres, tagline, overview, cast, TV seasons, trailer link
+  and "Where to watch" provider chips for the visitor's region.
+- **Real playback from all documented sources** — when you press Play, the Worker resolves every
+  configured source, probes the candidates, stores metadata in D1 and plays the selected stream
+  in a built-in player. HLS uses hls.js whenever Media Source Extensions are available (with a
+  native-HLS fallback), direct MP4/MKV uses the browser `<video>` element, and if the top stream
+  cannot be played by the browser (for example a 4K HEVC MKV in a browser without HEVC) the player
+  automatically falls back down the quality-sorted list.
+- **Best quality first** — HLS master playlists are inspected for their highest resolution and
+  filename/label quality is parsed; streams are sorted 4K → 1440p → 1080p → 720p → SD, with 4K
+  badges highlighted in the player and source list.
+- **All source types**:
+  - 7 built-in embed providers: `cno`, `mapple`, `punkflix`, `vidrock`, `vidrift`, `braflix`,
+    `cinemaos`
+  - Site backends: Ployan (`fmoviess`, `soap2dayhd`, `123moviesfree`, `yesmovies`) and `goojara`
+  - Configurable list sources: `index` (directory listings), `m3u`, `static` and `html`
+- **Signed stream proxy** — playlists are rewritten through `/api/stream/:id` with signed URLs, so
+  HLS variants, segments and encryption keys work despite CORS and host-specific `Referer`/`Origin`
+  requirements. Direct files support Range requests (seeking).
+- **D1 metadata database** — resolved stream metadata (URL, headers, quality, format, size,
+  bandwidth, timestamps), resolve state, list sources/items and scan status are stored in
+  Cloudflare D1. Resolved streams are reused for 30 minutes (configurable) and automatically
+  re-resolved when stale.
+- **Search, browse and My List** — header search with debounced live results, Movies and TV Shows
+  grids, and **My List** saved locally in the browser.
+- **Serverless by design** — no servers to manage; the Worker proxies TMDB and sources, hides all
+  upstream secrets, and caches TMDB responses at the edge with the Cache API.
+- **Responsive and accessible** — mobile layout, keyboard-openable cards, focus styles, reduced
+  motion support and semantic markup.
+
+## Tech stack
+
+| Layer | Choice |
+| --- | --- |
+| Language | TypeScript (strict) |
+| Runtime / package manager / bundler / tests | Bun |
+| Serverless platform | Cloudflare Workers + Static Assets + D1 + Cache API |
+| Frontend | TypeScript + hand-written CSS + hls.js (light build) |
+| Metadata | TMDB API v3/v4 (optional; demo fallback built in) |
+| Stream sources | 7 embed providers + Ployan/Goojara + index/M3U/static/HTML lists |
+| Local dev tooling | Wrangler |
+
+## Quick start
+
+```bash
+bun install
+bun run db:migrate:local
+bun run dev
+```
+
+`bun run db:migrate:local` creates the D1 schema in the local Wrangler database. `bun run dev`
+builds the frontend into `dist/` and starts Wrangler locally, usually at
+<http://localhost:8787>.
+
+The demo catalog works without a TMDB key, and playback still resolves the demo titles' TMDB ids
+through the sources. For live TMDB catalog data:
+
+```bash
+cp .dev.vars.example .dev.vars
+# edit .dev.vars and set TMDB_READ_TOKEN (v4) or TMDB_API_KEY (v3)
+bun run dev
+```
+
+You can get a free key from [themoviedb.org](https://www.themoviedb.org/settings/api).
+
+For production, apply the D1 migration remotely and add secrets to the Worker:
+
+```bash
+bun run db:migrate
+bunx wrangler secret put TMDB_READ_TOKEN
+bunx wrangler secret put STREAM_PROXY_SECRET   # optional but recommended
+bunx wrangler secret put ADMIN_TOKEN           # optional: protects source write API
+bun run deploy
+```
+
+`TMDB_READ_TOKEN` and `TMDB_API_KEY` are optional. `TMDB_REGION` (for example `US`, `GB`, `CA`)
+overrides the default region only when Cloudflare does not report the visitor's country.
+
+## Scripts
+
+| Command | What it does |
+| --- | --- |
+| `bun run dev` | Build `dist/` and run `wrangler dev` locally |
+| `bun run build` | Bundle `src/main.ts` with Bun and copy static assets to `dist/` |
+| `bun run db:migrate:local` | Apply D1 migrations to the local database |
+| `bun run db:migrate` | Apply D1 migrations to the remote database |
+| `bun run test` | Run the Bun test suite |
+| `bun run typecheck` | Type-check worker and frontend separately with `tsc --noEmit` |
+| `bun run deploy` | Build and deploy the Worker + static assets to Cloudflare |
+
+## Project layout
+
+```
+worker/
+  index.ts      Worker fetch handler: API routes, caching, TMDB, sources admin, stream proxy
+  tmdb.ts       TMDB client + normalization for summaries, lists and details
+  demo.ts       Built-in demo catalog used when no TMDB key is configured
+  providers.ts  7 documented embed providers (cno, mapple, punkflix, vidrock, vidrift, braflix, cinemaos)
+  sites.ts      Ployan network (fmoviess/soap2dayhd/123moviesfree/yesmovies) and Goojara backends
+  lists.ts      Configurable list sources: index crawler, M3U, static, HTML (linkedom)
+  streams.ts    Resolution orchestration, probing/quality detection, D1 storage, HLS rewriting/proxy
+  crypto.ts     AES-GCM, PBKDF2, HMAC, base64url, sync SHA-256 for mapple proof-of-work
+  http.ts       Browser-like HTTP headers, cookie jar, timeouts and retries
+  env.ts        Worker bindings (ASSETS, DB, TMDB secrets, proxy/admin secrets)
+shared/
+  types.ts      Types shared by the Worker and frontend
+src/
+  index.html    App shell (header, hero, content, footer, player root, modal root, toast)
+  main.ts       Client state, routing, search, hero carousel, modal and events
+  player.ts     Watch player: fetch streams, HLS.js/direct playback, source selector
+  api.ts        API client + localStorage watchlist
+  ui.ts         Safe HTML rendering helpers and icons
+  styles.css    Netflix-inspired dark UI, responsive layout, player, skeletons, modal
+scripts/
+  build.ts      Bun.build frontend bundler + static file copy
+migrations/
+  0001_init.sql D1 schema: streams, resolve_state, list_sources, list_items, list_scans
+tests/
+  *.test.ts     Bun unit/API tests
+assets/icon.svg App icon / favicon
+wrangler.jsonc  Cloudflare Worker + Static Assets + D1 + SPA fallback config
+docs/stream-sources.md  Full notes on how the documented sources work
+```
+
+## API
+
+| Endpoint | Description |
+| --- | --- |
+| `GET /api/config` | `{ configured, source, region, providers }` |
+| `GET /api/providers` | Built-in stream providers and display names |
+| `GET /api/home` | Hero titles plus catalog rows |
+| `GET /api/search?q=...` | Movies and TV matching a query |
+| `GET /api/title/:mediaType/:id` | Full detail: metadata, cast, seasons, trailer, watch providers |
+| `GET /api/watch/:mediaType/:id` | Resolve/retrieve streams from all sources and store metadata in D1 |
+| `GET /api/stream/:id` | Signed stream proxy (rewrites HLS playlists; forwards Range for direct files) |
+| `GET /api/sources` | List configured `index` / `m3u` / `static` / `html` list sources |
+| `POST /api/sources` | Create or update a list source (JSON body) |
+| `DELETE /api/sources/:id` | Remove a list source |
+| `POST /api/sources/:id/refresh` | Force a rescan of one list source |
+
+`/api/watch` accepts `title`, `year`, `runtime` hints from the UI (the Worker also falls back to
+TMDB/demo metadata), `season`/`episode` for TV, and `refresh=1` to force re-resolution.
+`region=XX` can be passed to `home`, `search`, `title` and `watch`.
+
+### How playback resolution works
+
+1. All sources are queried concurrently: every built-in provider, all four Ployan sites,
+   Goojara, and every enabled list source. Each source has a 15-second budget so one slow site
+   cannot block playback.
+2. Candidate probing runs in a second signed internal Worker invocation
+   (`POST /api/internal/probe`) so source fetching and candidate probing each stay within the
+   Cloudflare free-plan subrequest budget while every source is still queried and checked. If
+   that self-call is unavailable (for example a single-invocation test harness), it falls back
+   to probing a quality-prioritised subset locally. Up to 36 candidates are probed.
+3. Every candidate is probed: HLS playlists are fetched and inspected for resolution/bandwidth
+   (master variants), direct files are checked with a `Range: bytes=0-0` request (extension-less
+   URLs that return an HLS content type are detected as HLS too). Previews shorter than 60% of
+   the runtime are rejected.
+4. Probed streams are sorted by quality (4K/2160 → 1440 → 1080 → 720 → 480 → unknown), then
+   height/bandwidth. The browser player auto-selects the first (best) stream and lists all
+   alternatives; when the first stream fails to play, it automatically tries the next one.
+5. Stream metadata (source, provider, label, quality, format, upstream URL, headers, size,
+   duration, bandwidth, dimensions) is saved in D1. Repeat watches within the cache TTL reuse
+   the saved metadata; stale entries are refreshed automatically.
+6. The player requests `/api/stream/:id`. For HLS, the Worker proxies and rewrites master/media
+   playlists (including `URI="..."` attributes for keys, maps and renditions); every variant,
+   segment and key request is signed with HMAC and sent upstream with the stored headers.
+   PNG-polyglot segments (MPEG-TS wrapped in a PNG `tsDa` chunk by some providers) are unwrapped
+   before serving. For direct files, `Range` headers are forwarded so seeking works.
+
+### Configuring list sources
+
+List sources are stored in D1 and can be managed through the API. If `ADMIN_TOKEN` is set,
+include `Authorization: Bearer <token>` on write requests.
+
+**Directory index** (nginx/Apache/Caddy autoindex; follows subfolders and matches filenames):
+
+```bash
+curl -X POST http://localhost:8787/api/sources \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"my-server","type":"index","url":"https://files.example.com/videos/","max_depth":4,"headers":{"Authorization":"Basic ..."}}'
+```
+
+**M3U playlist:**
+
+```bash
+curl -X POST http://localhost:8787/api/sources \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"my-playlist","type":"m3u","url":"https://example.com/vod.m3u"}'
+```
+
+**Static list:**
+
+```bash
+curl -X POST http://localhost:8787/api/sources \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"my-movies","type":"static","config":{"items":[{"title":"Big Buck Bunny (2008)","url":"https://example.com/bbb.mp4"}]}}'
+```
+
+**HTML scraper** (CSS selectors via linkedom; supports `item_selector`, `item_attr`,
+`title_selector`, `title_from`, `follow`, `media_selector`, `media_attr`, `media_regex`,
+`next_page_selector`, `max_pages`):
+
+```bash
+curl -X POST http://localhost:8787/api/sources \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"some-site","type":"html","url":"https://example.com/videos","config":{"pages":["https://example.com/videos"],"item_selector":"a.card","item_attr":"href","title_selector":".title","follow":true,"media_selector":"video source[src]","media_attr":"src"}}'
+```
+
+List items are rescanned every 6 hours (or with `POST /api/sources/:id/refresh`) and stored in
+`list_scans`/`list_items`. Titles match by normalized name and, for TV, by `S01E02`/`1x02`
+markers; quality is read from the filename/URL where possible. Crawls are bounded per
+invocation (10 fetches total for lazy scans during `/api/watch`, 35 for an explicit refresh) to
+respect the Workers subrequest limit; very large indexes may need a refresh on demand.
+
+### D1 schema
+
+- `streams` — one row per playable stream candidate, keyed by `media_key` (`movie:<tmdb>` or
+  `tv:<tmdb>:<season>:<episode>`), with quality, format, URL, headers JSON, size/duration/
+  dimensions/bandwidth and timestamps.
+- `resolve_state` — last resolution time, expiry, status and error list per media key.
+- `list_sources` — configured list sources (type, URL, headers, depth, JSON config, enabled).
+- `list_items` — scanned items from list sources with quality and headers.
+- `list_scans` — scan timestamp, item count and last scan error per source.
+
+### Caching
+
+- TMDB `/api/home` — Edge Cache API, 10 minutes; `/api/search` 5 minutes; `/api/title` 1 hour.
+- Watch resolution — D1 `resolve_state`, default 30 minutes
+  (`STREAM_CACHE_TTL_SECONDS`), empty results cached 5 minutes; `refresh=1` bypasses the cache.
+- Stream proxy — proxied playlists are cached 30 seconds, HLS segments 10 minutes, direct
+  files 60 seconds (in the browser/edge response headers).
+
+## Cloudflare architecture
+
+- **Worker** (`worker/index.ts`) — API routing, region selection, edge caching, TMDB proxy,
+  source resolution, HLS rewriting and stream proxying.
+- **Static Assets** (`dist/`) — prebuilt HTML, CSS, one bundled ES module (`app.js`) and icon.
+- **D1** (`streluxe-db`) — stream metadata, resolve state and list sources/items.
+- **Cache API** (`caches.default`) — avoids re-fetching TMDB rows/searches/details.
+- **Secrets** — `TMDB_READ_TOKEN`/`TMDB_API_KEY`, optional `STREAM_PROXY_SECRET` and
+  `ADMIN_TOKEN` via `wrangler secret put` (or `.dev.vars` locally).
+
+## Legal note
+
+Streluxe is a catalog, discovery layer and player. Metadata and watch-provider availability come
+from TMDB (provider data from JustWatch). When you press Play it resolves streams from the
+documented built-in providers, site backends and your configured list sources. Only use sources
+and services you are entitled to stream from. See [`docs/stream-sources.md`](docs/stream-sources.md)
+for the full source reference.

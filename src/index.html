@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#141414" />
+    <meta
+      name="description"
+      content="Streluxe — a fast, serverless movie and TV catalog with a Netflix-style interface, powered by Cloudflare Workers."
+    />
+    <title>Streluxe — Movies &amp; TV Shows</title>
+    <link rel="icon" type="image/svg+xml" href="/assets/icon.svg" />
+    <link rel="stylesheet" href="/styles.css" />
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <div id="app">
+      <header id="site-header" class="site-header">
+        <div class="header-inner">
+          <a class="brand" href="/" aria-label="Streluxe home">STRELUXE</a>
+          <nav class="main-nav" aria-label="Primary navigation">
+            <a href="/" data-route="home">Home</a>
+            <a href="/movies" data-route="movies">Movies</a>
+            <a href="/tv" data-route="tv">TV Shows</a>
+            <a href="/my-list" data-route="my-list">My List <span id="list-count" class="nav-count" hidden></span></a>
+          </nav>
+          <div class="header-actions">
+            <form id="search-form" class="search-form" role="search" aria-label="Search titles">
+              <button
+                id="search-toggle"
+                class="icon-btn"
+                type="button"
+                aria-label="Search"
+                aria-expanded="false"
+                aria-controls="search-input"
+              >
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                  <path
+                    fill="currentColor"
+                    d="M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 13 15.2l.3.3v.8l5 5 1.5-1.5-5-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"
+                  />
+                </svg>
+              </button>
+              <input
+                id="search-input"
+                type="search"
+                name="q"
+                placeholder="Titles, genres, keywords"
+                autocomplete="off"
+                spellcheck="false"
+                aria-label="Search titles, genres, keywords"
+              />
+            </form>
+            <button class="profile-btn" type="button" aria-label="Profile" title="Profile">
+              <span class="avatar">S</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main id="main">
+        <section id="hero" class="hero" aria-label="Featured titles"></section>
+        <div id="content" class="content"></div>
+      </main>
+
+      <footer class="site-footer">
+        <div class="footer-inner">
+          <a class="brand brand--footer" href="/">STRELUXE</a>
+          <p>
+            A serverless catalog built with TypeScript, Bun and Cloudflare Workers. Metadata and
+            watch-provider availability courtesy of TMDB. Streaming availability data is provided
+            by JustWatch.
+          </p>
+          <p class="footer-note">
+            Only stream from services and sources you are entitled to use. Provider availability
+            varies by region.
+          </p>
+        </div>
+      </footer>
+
+      <div id="player-root"></div>
+      <div id="modal-root"></div>
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    </div>
+  </body>
+</html>

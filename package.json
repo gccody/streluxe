@@ -1,0 +1,25 @@
+{
+  "name": "streluxe",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun run scripts/build.ts",
+    "dev": "bun run build && wrangler dev",
+    "deploy": "bun run build && wrangler deploy",
+    "db:migrate": "wrangler d1 migrations apply streluxe-db --remote",
+    "db:migrate:local": "wrangler d1 migrations apply streluxe-db --local",
+    "test": "bun test",
+    "typecheck": "tsc -p worker/tsconfig.json && tsc -p src/tsconfig.json"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261223.1",
+    "@types/bun": "^1.5.0",
+    "typescript": "^7.1.2",
+    "wrangler": "^4.177.0"
+  },
+  "dependencies": {
+    "hls.js": "^1.7.5",
+    "linkedom": "^0.18.15"
+  }
+}
