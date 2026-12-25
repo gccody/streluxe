@@ -18,8 +18,11 @@ through the Worker so the browser can play HLS and direct video with the require
 
 ## Features
 
-- **Netflix-style browsing** — cinematic hero carousel, horizontal rows with arrow controls,
-  hover cards and a ranked "Trending Now" Top 10 row.
+- **Netflix-style browsing** — full-bleed hero with title logos and a thumbnail picker, poster and
+  landscape rows with arrow controls, cards that expand into a preview on hover, and a ranked
+  "Trending Now" Top 10 row.
+- **Lit by the artwork** — the page and the detail modal take their background glow from the
+  strongest colour in the title on screen.
 - **Detail modal** — backdrop, metadata, genres, tagline, overview, cast, TV seasons, trailer link
   and "Where to watch" provider chips for the visitor's region.
 - **Real playback from all configured sources** — cataloged list items in D1 play immediately
@@ -45,10 +48,10 @@ through the Worker so the browser can play HLS and direct video with the require
   Cloudflare D1. A Cron Trigger rescans every enabled list source every 6 hours, and resolved
   streams are reused for 1 day (configurable) before refreshing in the background.
 - **Search, browse and My List** — header search with debounced live results, Movies and TV Shows
-  grids, and **My List** saved locally in the browser.
+  grids with genre filters, and **My List** saved locally in the browser.
 - **Serverless by design** — no servers to manage; the Worker proxies TMDB and sources, hides all
   upstream secrets, and caches TMDB responses at the edge with the Cache API.
-- **Responsive and accessible** — mobile layout, keyboard-openable cards, focus styles, reduced
+- **Responsive and accessible** — phone layout with a bottom tab bar, keyboard-openable cards, focus styles, reduced
   motion support and semantic markup.
 
 ## Tech stack
@@ -139,6 +142,8 @@ src/
   player.ts     Watch player: fetch streams, HLS.js/direct playback, source selector
   api.ts        API client + localStorage watchlist
   ui.ts         Safe HTML rendering helpers and icons
+  preview.ts    Hover preview that a card expands into
+  ambient.ts    Samples artwork colour for the page glow; keeps dark title logos readable
   styles.css    Netflix-inspired dark UI, responsive layout, player, skeletons, modal
 scripts/
   build.ts      Bun.build frontend bundler + static file copy
@@ -147,6 +152,7 @@ migrations/
 tests/
   *.test.ts     Bun unit/API tests
 assets/icon.svg App icon / favicon
+assets/fonts/   Archivo variable font (SIL Open Font License), self-hosted
 wrangler.jsonc  Cloudflare Worker + Static Assets + D1 + SPA fallback config
 docs/stream-sources.md  Full notes on how the configured sources work
 ```

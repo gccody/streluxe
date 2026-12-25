@@ -68,7 +68,18 @@ interface TmdbVideo {
   type?: string;
 }
 
+interface TmdbImage {
+  file_path?: string;
+  iso_639_1?: string | null;
+  vote_average?: number;
+}
+
+interface TmdbImages {
+  logos?: TmdbImage[];
+}
+
 interface TmdbDetail extends TmdbTitle {
+  images?: TmdbImages;
   tagline?: string;
   status?: string;
   runtime?: number | null;
@@ -80,6 +91,39 @@ interface TmdbDetail extends TmdbTitle {
   videos?: { results?: TmdbVideo[] };
   "watch/providers"?: { results?: Record<string, TmdbRegionProviders> };
 }
+
+/** TMDB's fixed genre ids. List endpoints only return ids, so names are resolved here. */
+const GENRE_NAMES: Record<number, string> = {
+  12: "Adventure",
+  14: "Fantasy",
+  16: "Animation",
+  18: "Drama",
+  27: "Horror",
+  28: "Action",
+  35: "Comedy",
+  36: "History",
+  37: "Western",
+  53: "Thriller",
+  80: "Crime",
+  99: "Documentary",
+  878: "Sci-Fi",
+  9648: "Mystery",
+  10402: "Music",
+  10749: "Romance",
+  10751: "Family",
+  10752: "War",
+  10759: "Action & Adventure",
+  10762: "Kids",
+  10763: "News",
+  10764: "Reality",
+  10765: "Sci-Fi & Fantasy",
+  10766: "Soap",
+  10767: "Talk",
+  10768: "War & Politics",
+  10770: "TV Movie",
+};
+
+const LOGO_LANGUAGES = "en,null";
 
 export function tmdbConfigured(env: Env): boolean {
   return Boolean(env.TMDB_READ_TOKEN || env.TMDB_API_KEY);
@@ -153,8 +197,33 @@ export function normalizeSummary(
     backdropPath: raw.backdrop_path ?? null,
     year: yearOf(raw),
     voteAverage: typeof raw.vote_average === "number" ? raw.vote_average : 0,
-    genres: [],
+    genres: (raw.genre_ids ?? []).map((id) => GENRE_NAMES[id]).filter(Boolean),
   };
+}
+
+/** Best title logo: English first, then highest rated. SVGs are skipped (TMDB can't resize them). */
+function pickLogo(images: TmdbImages | undefined): string | null {
+  const logos = (images?.logos ?? []).filter(
+    (logo) => logo.file_path && !logo.file_path.endsWith(".svg"),
+  );
+  logos.sort(
+    (a, b) =>
+      Number(b.iso_639_1 === "en") - Number(a.iso_639_1 === "en") ||
+      (b.vote_average ?? 0) - (a.vote_average ?? 0),
+  );
+  return logos[0]?.file_path ?? null;
+}
+
+/** Logos are decoration, so a failed lookup falls back to the plain title. */
+async function withLogo(env: Env, item: TitleSummary): Promise<TitleSummary> {
+  try {
+    const images = await tmdbGet<TmdbImages>(env, `/${item.mediaType}/${item.id}/images`, {
+      include_image_language: LOGO_LANGUAGES,
+    });
+    return { ...item, logoPath: pickLogo(images) };
+  } catch {
+    return item;
+  }
 }
 
 function normalizeList(data: TmdbList, fallbackType?: MediaType): TitleSummary[] {
@@ -202,7 +271,7 @@ export async function tmdbHome(env: Env, region: string): Promise<HomeResponse> 
   ].filter((row) => row.items.length > 0);
 
   const heroSeen = new Set<string>();
-  const hero = trendingItems
+  const featured = trendingItems
     .filter((item) => {
       if (!item.backdropPath) return false;
       const key = `${item.mediaType}:${item.id}`;
@@ -211,6 +280,7 @@ export async function tmdbHome(env: Env, region: string): Promise<HomeResponse> 
       return true;
     })
     .slice(0, 5);
+  const hero = await Promise.all(featured.map((item) => withLogo(env, item)));
 
   return { source: "tmdb", hero, rows };
 }
@@ -265,7 +335,8 @@ export async function tmdbDetail(
   let raw: TmdbDetail;
   try {
     raw = await tmdbGet<TmdbDetail>(env, `/${mediaType}/${id}`, {
-      append_to_response: "credits,watch/providers,videos",
+      append_to_response: "credits,watch/providers,videos,images",
+      include_image_language: LOGO_LANGUAGES,
     });
   } catch (error) {
     if (error instanceof TmdbError && error.status === 404) return null;
@@ -292,6 +363,7 @@ export async function tmdbDetail(
     }));
   return {
     ...summary,
+    logoPath: pickLogo(raw.images),
     tagline: raw.tagline ?? "",
     status: raw.status ?? "",
     releaseDate,

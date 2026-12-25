@@ -14,18 +14,20 @@ import {
   summaryOf,
   toggleList,
 } from "./api";
+import { glowFor, keepLogoReadable, lightPage } from "./ambient";
 import { createPlayer } from "./player";
+import { createPreview } from "./preview";
 import {
-  cardMarkup,
+  emptyMarkup,
   escapeHtml,
   gridMarkup,
   heroMarkup,
+  heroSlideMarkup,
   homeSkeletonMarkup,
-  icons,
   modalErrorMarkup,
-  modalLoadingMarkup,
   modalMarkup,
   rowMarkup,
+  syncListButtons,
 } from "./ui";
 
 type View = "home" | "movies" | "tv" | "my-list" | "search";
@@ -53,6 +55,7 @@ interface AppState {
   homeLoading: boolean;
   homeError: string | null;
   heroIndex: number;
+  genre: string | null;
   search: SearchState;
   modal: ModalState | null;
 }
@@ -63,6 +66,7 @@ const state: AppState = {
   homeLoading: false,
   homeError: null,
   heroIndex: 0,
+  genre: null,
   search: { query: "", results: [], loading: false, error: null, source: null, notice: null },
   modal: null,
 };
@@ -71,17 +75,29 @@ const heroEl = document.querySelector<HTMLElement>("#hero")!;
 const contentEl = document.querySelector<HTMLElement>("#content")!;
 const modalRoot = document.querySelector<HTMLElement>("#modal-root")!;
 const playerRoot = document.querySelector<HTMLElement>("#player-root")!;
-const player = createPlayer(playerRoot);
+const player = createPlayer(playerRoot, syncLayers);
+const preview = createPreview({
+  find: findSummary,
+  onClose: () => {
+    if (listRowStale) syncListRow();
+  },
+});
 const toastEl = document.querySelector<HTMLElement>("#toast")!;
 const headerEl = document.querySelector<HTMLElement>("#site-header")!;
+const mainEl = document.querySelector<HTMLElement>("#main")!;
+const footerEl = document.querySelector<HTMLElement>(".site-footer")!;
+const phone = window.matchMedia("(max-width: 720px)");
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const navLinks = Array.from(document.querySelectorAll<HTMLAnchorElement>(".main-nav a"));
 const searchForm = document.querySelector<HTMLFormElement>("#search-form")!;
 const searchInput = document.querySelector<HTMLInputElement>("#search-input")!;
 const searchToggle = document.querySelector<HTMLButtonElement>("#search-toggle")!;
 const listCountEl = document.querySelector<HTMLElement>("#list-count")!;
 
-let heroTimer: number | undefined;
-let heroPaused = false;
+let heroHome: HomeResponse | null = null;
+let heroSeq = 0;
+let listRowStale = false;
+let returnFocus: HTMLElement | null = null;
 let toastTimer: number | undefined;
 let searchTimer: number | undefined;
 let searchAbort: AbortController | null = null;
@@ -94,6 +110,15 @@ function setSearchOpen(open: boolean): void {
   searchToggle.setAttribute("aria-expanded", String(open));
 }
 
+/** Dialogs and the player cover the page: lock its scroll and keep focus out of it. */
+function syncLayers(): void {
+  const playing = player.isOpen();
+  const covered = playing || Boolean(state.modal);
+  document.body.classList.toggle("modal-open", covered);
+  for (const el of [headerEl, mainEl, footerEl]) el.inert = covered;
+  modalRoot.inert = playing;
+}
+
 function updateListCount(): void {
   const count = readList().length;
   listCountEl.textContent = String(count);
@@ -103,8 +128,7 @@ function updateListCount(): void {
 function updateNav(): void {
   for (const link of navLinks) {
     const route = link.dataset.route ?? "";
-    const active =
-      route === state.view || (route === "tv" && state.view === "tv");
+    const active = route === state.view;
     link.classList.toggle("is-active", active);
     if (active) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
@@ -114,8 +138,7 @@ function updateNav(): void {
 }
 
 function updateHeader(): void {
-  const solid = state.view !== "home" || window.scrollY > 24;
-  headerEl.classList.toggle("is-scrolled", solid);
+  headerEl.classList.toggle("is-scrolled", window.scrollY > 24);
 }
 
 function showToast(message: string): void {
@@ -156,6 +179,8 @@ function navigate(view: View, query = "", replace = false): void {
 
 function applyRoute(): void {
   const route = parseRoute();
+  preview.close();
+  if (route.view !== state.view) state.genre = null;
   state.view = route.view;
   if (route.view === "search") {
     searchInput.value = route.query;
@@ -175,31 +200,25 @@ function applyRoute(): void {
   } else {
     state.search.query = "";
     if (document.activeElement !== searchInput) setSearchOpen(false);
-    if (route.view === "home" || route.view === "movies" || route.view === "tv") {
-      if (!state.home && !state.homeLoading && !state.homeError) loadHome();
-    }
   }
+  // Search suggests trending titles before anything is typed, so it needs the catalog too.
+  if (route.view !== "my-list" && !state.home && !state.homeLoading && !state.homeError) loadHome();
   updateNav();
   renderCurrentView();
-  window.scrollTo({ top: 0, behavior: "auto" });
+  window.scrollTo({ top: 0, behavior: "instant" });
 }
 
 function loadHome(): void {
   if (state.homeLoading) return;
   state.homeLoading = true;
   state.homeError = null;
-  if (state.view === "home" || state.view === "movies" || state.view === "tv") {
-    renderCurrentView();
-  }
+  if (state.view !== "my-list") renderCurrentView();
   fetchHome()
     .then((home) => {
       state.home = home;
       state.homeLoading = false;
       state.heroIndex = 0;
-      if (state.view === "home" || state.view === "movies" || state.view === "tv") {
-        renderCurrentView();
-      }
-      startHeroTimer();
+      if (state.view !== "my-list") renderCurrentView();
     })
     .catch((error: unknown) => {
       state.homeLoading = false;
@@ -214,7 +233,7 @@ function performSearch(query: string): void {
   const seq = ++searchSeq;
   state.search = {
     query,
-    results: [],
+    results: state.search.results,
     loading: true,
     error: null,
     source: null,
@@ -254,7 +273,7 @@ function scheduleSearch(query: string): void {
   }
   state.search = {
     query,
-    results: [],
+    results: state.search.results,
     loading: true,
     error: null,
     source: null,
@@ -264,32 +283,100 @@ function scheduleSearch(query: string): void {
   searchTimer = window.setTimeout(() => performSearch(query), 280);
 }
 
-function clearHeroTimer(): void {
-  if (heroTimer) {
-    window.clearInterval(heroTimer);
-    heroTimer = undefined;
+function heroItems(): TitleSummary[] {
+  return state.home?.hero ?? [];
+}
+
+/** Wait for an image to be paintable, but never hold up the slide for long. */
+function imageReady(img: HTMLImageElement | null): Promise<unknown> {
+  if (!img) return Promise.resolve();
+  return Promise.race([
+    img.decode().catch(() => {}),
+    new Promise((resolve) => window.setTimeout(resolve, 1800)),
+  ]);
+}
+
+/** Phones show the poster in the hero, larger screens the backdrop. */
+function lightHero(item: TitleSummary): void {
+  const { backdropPath, posterPath } = item;
+  lightPage(phone.matches ? (posterPath ?? backdropPath) : (backdropPath ?? posterPath));
+}
+
+async function showHero(index: number): Promise<void> {
+  const item = heroItems()[index];
+  const slides = heroEl.querySelector<HTMLElement>(".hero-slides");
+  if (!item || !slides) return;
+  const seq = ++heroSeq;
+  state.heroIndex = index;
+  for (const pick of heroEl.querySelectorAll<HTMLElement>(".hero-pick")) {
+    const active = Number(pick.dataset.index) === index;
+    pick.classList.toggle("is-active", active);
+    pick.setAttribute("aria-pressed", String(active));
+  }
+
+  const holder = document.createElement("div");
+  holder.innerHTML = heroSlideMarkup(item);
+  const slide = holder.firstElementChild as HTMLElement;
+  const previous = Array.from(slides.children) as HTMLElement[];
+  // The browser only picks a <picture> source once the slide is in the page.
+  slide.classList.add("is-waiting");
+  slide.inert = true;
+  slides.append(slide);
+  await imageReady(slide.querySelector<HTMLImageElement>(".hero-img"));
+  if (seq !== heroSeq) {
+    slide.remove();
+    return;
+  }
+  slide.classList.remove("is-waiting");
+  slide.inert = false;
+  if (state.view === "home") lightHero(item);
+  for (const old of previous) {
+    old.inert = true;
+    window.setTimeout(() => old.remove(), reducedMotion.matches ? 0 : 900);
   }
 }
 
-function startHeroTimer(): void {
-  clearHeroTimer();
-  const hero = state.home?.hero ?? [];
-  const multi = state.view === "home" && hero.length > 1;
-  if (multi) {
-    heroTimer = window.setInterval(() => {
-      if (heroPaused || state.view !== "home" || !state.home) return;
-      state.heroIndex = (state.heroIndex + 1) % state.home.hero.length;
-      renderHeroOnly();
-    }, 9000);
-  }
-  if (state.view !== "home") clearHeroTimer();
-}
-
-function renderHeroOnly(): void {
-  const home = state.home;
-  if (!home || !home.hero.length) return;
-  heroEl.innerHTML = heroMarkup(home.hero, state.heroIndex, home.source === "demo");
+function mountHero(): void {
   heroEl.hidden = false;
+  if (heroHome === state.home) {
+    const item = heroItems()[state.heroIndex];
+    if (item) lightHero(item);
+    return;
+  }
+  heroHome = state.home;
+  heroEl.innerHTML = heroMarkup(heroItems());
+  void showHero(state.heroIndex);
+}
+
+/** Arrows only show when there is something to scroll to in that direction. */
+function updateRowEdges(track: HTMLElement): void {
+  const wrap = track.closest<HTMLElement>(".row-wrap");
+  if (!wrap) return;
+  wrap.toggleAttribute("data-at-start", track.scrollLeft < 8);
+  wrap.toggleAttribute("data-at-end", track.scrollLeft + track.clientWidth > track.scrollWidth - 8);
+}
+
+function updateAllRowEdges(): void {
+  for (const track of contentEl.querySelectorAll<HTMLElement>(".row-track")) updateRowEdges(track);
+}
+
+/** Refresh just the My List row, so other rows keep their scroll position. */
+function syncListRow(): void {
+  listRowStale = false;
+  const rowsEl = contentEl.querySelector<HTMLElement>(".rows:not(.rows--loading)");
+  if (state.view !== "home" || !rowsEl) return;
+  const current = rowsEl.querySelector<HTMLElement>('[data-row-id="my-list"]');
+  const items = readList();
+  if (!items.length) {
+    current?.remove();
+    return;
+  }
+  const holder = document.createElement("div");
+  holder.innerHTML = rowMarkup({ id: "my-list", title: "My List", items });
+  const next = holder.firstElementChild as HTMLElement;
+  if (current) current.replaceWith(next);
+  else rowsEl.firstElementChild?.after(next);
+  updateAllRowEdges();
 }
 
 function collectItems(): TitleSummary[] {
@@ -303,22 +390,54 @@ function collectItems(): TitleSummary[] {
   return [...map.values()];
 }
 
-function gridSkeleton(count = 12): string {
-  return `<div class="grid">${'<div class="skeleton-card skeleton-card--grid"></div>'.repeat(count)}</div>`;
+function gridSkeleton(count = 18): string {
+  return `<div class="grid">${'<div class="skeleton skeleton-card"></div>'.repeat(count)}</div>`;
 }
 
-function errorMarkup(message: string, retryAction = "retry-home"): string {
-  return `<div class="empty-state"><div class="empty-icon">${icons.info}</div><h2>Couldn’t load the catalog</h2><p>${escapeHtml(message)}</p><button class="btn btn--primary" type="button" data-action="${retryAction}">Try again</button></div>`;
+function errorMarkup(title: string, message: string, retryAction: string): string {
+  return emptyMarkup(
+    title,
+    message,
+    `<button class="btn btn--primary" type="button" data-action="${retryAction}">Try again</button>`,
+  );
 }
 
-function pageHead(kicker: string, title: string, sub: string | null, notice?: string | null): string {
+function pageHead(title: string, sub: string | null, extra = ""): string {
   return `
     <div class="page-head">
-      <p class="page-kicker">${escapeHtml(kicker)}</p>
       <h1>${escapeHtml(title)}</h1>
       ${sub ? `<p class="page-sub">${escapeHtml(sub)}</p>` : ""}
-      ${notice ? `<div class="notice">${escapeHtml(notice)}</div>` : ""}
+      ${extra}
     </div>`;
+}
+
+function noticeMarkup(notice: string | null): string {
+  return notice ? `<p class="notice">${escapeHtml(notice)}</p>` : "";
+}
+
+/** The ten most common genres among `items`, as filter buttons. */
+function genreFilterMarkup(items: TitleSummary[]): string {
+  const counts = new Map<string, number>();
+  for (const item of items) {
+    for (const genre of item.genres ?? []) counts.set(genre, (counts.get(genre) ?? 0) + 1);
+  }
+  const genres = [...counts].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([genre]) => genre);
+  if (genres.length < 2) return "";
+  const chip = (label: string, value: string): string =>
+    `<button class="chip" type="button" data-action="filter-genre" data-genre="${escapeHtml(value)}" aria-pressed="${(state.genre ?? "") === value}">${escapeHtml(label)}</button>`;
+  return `<div class="chips" role="group" aria-label="Filter by genre">${chip("All", "")}${genres.map((genre) => chip(genre, genre)).join("")}</div>`;
+}
+
+function browseItems(): TitleSummary[] {
+  const mediaType: MediaType = state.view === "movies" ? "movie" : "tv";
+  return collectItems()
+    .filter((item) => item.mediaType === mediaType)
+    .sort((a, b) => b.voteAverage - a.voteAverage || a.title.localeCompare(b.title));
+}
+
+function browseGrid(): string {
+  const { genre } = state;
+  return gridMarkup(browseItems().filter((item) => !genre || item.genres?.includes(genre)));
 }
 
 function noticeForHome(home: HomeResponse): string | null {
@@ -329,89 +448,87 @@ function noticeForHome(home: HomeResponse): string | null {
   return null;
 }
 
+function hideHero(): void {
+  heroEl.hidden = true;
+}
+
 function renderHome(): void {
-  clearHeroTimer();
-  if (state.homeLoading && !state.home) {
-    heroEl.hidden = true;
-    heroEl.innerHTML = "";
-    contentEl.className = "content content--loading";
-    contentEl.innerHTML = homeSkeletonMarkup();
-    return;
-  }
-  if (state.homeError && !state.home) {
-    heroEl.hidden = true;
-    heroEl.innerHTML = "";
-    contentEl.className = "content content--page";
-    contentEl.innerHTML = `<div class="page-head"><h1>Home</h1></div>${errorMarkup(state.homeError)}`;
-    return;
-  }
   const home = state.home;
   if (!home) {
-    heroEl.hidden = true;
-    contentEl.className = "content content--page";
-    contentEl.innerHTML = "";
+    hideHero();
+    lightPage(null);
+    if (state.homeError) {
+      contentEl.className = "content content--page";
+      contentEl.innerHTML = errorMarkup("Couldn’t load the catalog", state.homeError, "retry-home");
+    } else {
+      contentEl.className = "content content--loading";
+      contentEl.innerHTML = homeSkeletonMarkup();
+    }
     return;
   }
-  if (home.hero.length) {
-    heroEl.hidden = false;
-    if (state.heroIndex >= home.hero.length) state.heroIndex = 0;
-    renderHeroOnly();
-  } else {
-    heroEl.hidden = true;
-    heroEl.innerHTML = "";
-  }
+  if (home.hero.length) mountHero();
+  else hideHero();
 
   const watchlist = readList();
+  let plainRows = 0;
   const rows = home.rows
     .map((row) => (row.id === "my-list" ? { ...row, items: watchlist } : row))
-    .filter((row) => row.id !== "my-list" || row.items.length > 0);
-  const notice = noticeForHome(home);
-  const noticeHtml = notice ? `<div class="notice-wrap"><div class="notice">${escapeHtml(notice)}</div></div>` : "";
+    .filter((row) => row.items.length > 0)
+    .map((row) => {
+      if (row.ranked || row.id === "my-list") return rowMarkup(row);
+      // Alternate poster rows with landscape rows, when the row has landscape art.
+      const wide = plainRows++ % 2 === 0 && row.items.every((item) => item.backdropPath);
+      return rowMarkup(row, wide);
+    });
+  // The Worker drops empty rows, so the saved list usually has no slot of its own.
+  if (watchlist.length && !home.rows.some((row) => row.id === "my-list")) {
+    rows.splice(1, 0, rowMarkup({ id: "my-list", title: "My List", items: watchlist }));
+  }
   contentEl.className = home.hero.length ? "content content--rows" : "content content--page";
-  contentEl.innerHTML = `${noticeHtml}<div class="rows">${rows.map((row) => rowMarkup(row)).join("")}</div>`;
-  startHeroTimer();
+  contentEl.innerHTML = `<div class="rows">${rows.join("")}</div>${noticeMarkup(noticeForHome(home))}`;
+  updateAllRowEdges();
+}
+
+function searchMarkup(): string {
+  const { query, results, loading, error, notice } = state.search;
+  if (!query) {
+    const trending = state.home?.rows.find((row) => row.ranked)?.items ?? [];
+    const suggestions = trending.length
+      ? `<h2 class="grid-title">Trending now</h2>${gridMarkup(trending)}`
+      : state.homeLoading
+        ? gridSkeleton()
+        : "";
+    return `${pageHead("Search", "Find films and TV shows by title, genre or keyword.")}${suggestions}`;
+  }
+  const count = `${results.length} result${results.length === 1 ? "" : "s"}`;
+  const head = pageHead(`“${query}”`, loading ? "Searching…" : error ? null : count, noticeMarkup(notice));
+  if (error) return `${head}${errorMarkup("Search didn’t go through", error, "retry-search")}`;
+  if (loading) {
+    return `${head}${results.length ? `<div class="is-stale">${gridMarkup(results)}</div>` : gridSkeleton()}`;
+  }
+  if (!results.length) {
+    return `${head}${emptyMarkup(`No results for “${query}”`, "Try a different title, genre or keyword.")}`;
+  }
+  return `${head}${gridMarkup(results)}`;
 }
 
 function renderGridPage(): void {
-  clearHeroTimer();
-  heroEl.hidden = true;
-  heroEl.innerHTML = "";
+  hideHero();
   contentEl.className = "content content--page";
 
   if (state.view === "search") {
-    const q = state.search.query;
-    if (!q) {
-      contentEl.innerHTML = `${pageHead("Search", "Search Streluxe", "Find films and TV shows by title, genre or keyword.")}${gridMarkup([], "Start typing to search", "Search the catalog by title, genre or keyword.")}`;
-      return;
-    }
-    const notice = state.search.notice;
-    const sub = state.search.loading
-      ? "Searching…"
-      : state.search.error
-        ? "Search failed"
-        : `${state.search.results.length} result${state.search.results.length === 1 ? "" : "s"}`;
-    const head = pageHead("Search results", `“${q}”`, sub, notice);
-    if (state.search.loading) {
-      contentEl.innerHTML = `${head}${gridSkeleton(10)}`;
-    } else if (state.search.error) {
-      contentEl.innerHTML = `${head}${errorMarkup(state.search.error, "retry-search")}`;
-    } else if (!state.search.results.length) {
-      contentEl.innerHTML = `${head}${gridMarkup([], `No results for “${q}”`, "Try a different title, genre or keyword.")}`;
-    } else {
-      contentEl.innerHTML = `${head}${gridMarkup(state.search.results, "", "")}`;
-    }
+    const first = state.search.results[0];
+    lightPage(first?.backdropPath ?? first?.posterPath);
+    contentEl.innerHTML = searchMarkup();
     return;
   }
 
   if (state.view === "my-list") {
     const list = readList();
-    const sub = list.length
-      ? `${list.length} title${list.length === 1 ? "" : "s"} saved on this device.`
-      : "Titles you add are saved in this browser.";
-    const body = list.length
-      ? gridMarkup(list, "", "")
-      : gridMarkup([], "Your list is empty", "Select a title and choose “Add to My List” to keep it here.");
-    contentEl.innerHTML = `${pageHead("Your library", "My List", sub)}${body}`;
+    lightPage(list[0]?.backdropPath ?? list[0]?.posterPath);
+    contentEl.innerHTML = list.length
+      ? `${pageHead("My List", `${list.length} title${list.length === 1 ? "" : "s"} saved on this device.`)}${gridMarkup(list)}`
+      : `${pageHead("My List", null)}${emptyMarkup("Nothing saved yet", "Add films and shows with the + button and they’ll wait for you here, in this browser.", `<button class="btn btn--primary" type="button" data-action="browse">Browse titles</button>`)}`;
     return;
   }
 
@@ -420,21 +537,20 @@ function renderGridPage(): void {
   const sub = isMovie
     ? "Films from across the catalog, ranked by audience score."
     : "Series from across the catalog, ranked by audience score.";
-  const head = pageHead("Browse", heading, sub);
   if (!state.home) {
-    if (state.homeError) {
-      contentEl.innerHTML = `${head}${errorMarkup(state.homeError)}`;
-    } else {
-      contentEl.innerHTML = `${head}${gridSkeleton(12)}`;
-      if (!state.homeLoading) loadHome();
-    }
+    lightPage(null);
+    contentEl.innerHTML = state.homeError
+      ? `${pageHead(heading, null)}${errorMarkup("Couldn’t load the catalog", state.homeError, "retry-home")}`
+      : `${pageHead(heading, sub)}${gridSkeleton()}`;
     return;
   }
-  const items = collectItems()
-    .filter((item) => item.mediaType === (isMovie ? "movie" : "tv"))
-    .sort((a, b) => b.voteAverage - a.voteAverage || a.title.localeCompare(b.title));
-  const notice = state.home.notice ?? (state.home.source === "demo" ? "Demo catalog — add a TMDB key for live titles." : null);
-  contentEl.innerHTML = `${pageHead("Browse", heading, sub, notice)}${gridMarkup(items, `No ${heading.toLowerCase()} found`, "The catalog is empty.")}`;
+  const items = browseItems();
+  if (!items.length) {
+    contentEl.innerHTML = `${pageHead(heading, null)}${emptyMarkup(`No ${isMovie ? "movies" : "TV shows"} found`, "The catalog is empty.")}`;
+    return;
+  }
+  lightPage(items[0].backdropPath ?? items[0].posterPath);
+  contentEl.innerHTML = `${pageHead(heading, sub, genreFilterMarkup(items))}<div id="browse-grid">${browseGrid()}</div>${noticeMarkup(noticeForHome(state.home))}`;
 }
 
 function renderCurrentView(): void {
@@ -459,19 +575,65 @@ function findSummary(mediaType: MediaType, id: number): TitleSummary | null {
   return null;
 }
 
-function openModal(mediaType: MediaType, id: number): void {
+/** Light the dialog from its own artwork, like the page behind it. */
+function lightModal(item: TitleSummary): void {
+  void glowFor(item.backdropPath ?? item.posterPath).then((glow) => {
+    if (state.modal?.id !== item.id || state.modal.mediaType !== item.mediaType) return;
+    modalRoot.querySelector<HTMLElement>(".modal")?.style.setProperty("--glow", glow);
+  });
+}
+
+/** Fill in the loaded details without replaying the opening animation. */
+function fillModal(detail: TitleDetail, animate: boolean): void {
+  const markup = modalMarkup(detail, detail);
+  const dialog = modalRoot.querySelector<HTMLElement>(".modal");
+  if (animate || !dialog) {
+    modalRoot.innerHTML = markup;
+    modalRoot.querySelector<HTMLElement>(".modal")?.focus({ preventScroll: true });
+  } else {
+    const hadFocus = document.activeElement?.closest(".modal-hero-copy, .modal-body");
+    const holder = document.createElement("div");
+    holder.innerHTML = markup;
+    const parts = [".modal-hero-copy", ".modal-body"];
+    if (!modalRoot.querySelector(".modal-hero-img")) parts.unshift(".modal-hero-art");
+    for (const part of parts) {
+      const next = holder.querySelector(part);
+      if (next) dialog.querySelector(part)?.replaceWith(next);
+    }
+    dialog.setAttribute("aria-busy", "false");
+    if (hadFocus) dialog.focus({ preventScroll: true });
+  }
+  lightModal(detail);
+}
+
+function openModal(mediaType: MediaType, id: number, trigger: HTMLElement | null = null): void {
   const seq = ++modalSeq;
   modalAbort?.abort();
   modalAbort = new AbortController();
   const summary = findSummary(mediaType, id);
+  const origin = trigger?.getBoundingClientRect();
+  if (!state.modal) returnFocus = trigger?.closest<HTMLElement>(".preview") ? null : trigger;
+  preview.close();
   state.modal = { mediaType, id, detail: null, loading: true, error: null };
-  modalRoot.innerHTML = modalLoadingMarkup(summary);
-  document.body.classList.add("modal-open");
+  if (summary) {
+    modalRoot.innerHTML = modalMarkup(summary, null);
+    lightModal(summary);
+  } else {
+    modalRoot.innerHTML = "";
+  }
+  syncLayers();
+  const dialog = modalRoot.querySelector<HTMLElement>(".modal");
+  if (dialog && origin) {
+    // Grow out of whatever was clicked.
+    const box = dialog.getBoundingClientRect();
+    dialog.style.transformOrigin = `${origin.left + origin.width / 2 - box.left}px ${origin.top + origin.height / 2 - box.top}px`;
+  }
+  dialog?.focus({ preventScroll: true });
   fetchTitle(mediaType, id, modalAbort.signal)
     .then((detail) => {
       if (seq !== modalSeq) return;
       state.modal = { mediaType, id, detail, loading: false, error: null };
-      modalRoot.innerHTML = modalMarkup(detail);
+      fillModal(detail, !summary);
     })
     .catch((error: unknown) => {
       if (error instanceof DOMException && error.name === "AbortError") return;
@@ -479,6 +641,7 @@ function openModal(mediaType: MediaType, id: number): void {
       const message = error instanceof Error ? error.message : String(error);
       state.modal = { mediaType, id, detail: null, loading: false, error: message };
       modalRoot.innerHTML = modalErrorMarkup(message);
+      modalRoot.querySelector<HTMLElement>(".modal")?.focus({ preventScroll: true });
     });
 }
 
@@ -489,24 +652,29 @@ function closeModal(): void {
   modalAbort = null;
   state.modal = null;
   modalRoot.innerHTML = "";
-  document.body.classList.remove("modal-open");
-  if (player.isOpen()) document.body.classList.add("modal-open");
-  renderCurrentView();
+  syncLayers();
+  if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
+  returnFocus = null;
 }
 
-function handleModalToggle(button: HTMLElement): void {
-  const detail = state.modal?.detail;
-  const mediaType = button.dataset.mediaType as MediaType | undefined;
+function handleListToggle(button: HTMLElement): void {
+  const mediaType = button.dataset.mediaType as MediaType;
   const id = Number(button.dataset.titleId);
-  const item = detail ?? findSummary(mediaType ?? "movie", id);
-  if (!item || (mediaType && mediaType !== item.mediaType)) return;
+  const item = findSummary(mediaType, id);
+  if (!item) return;
   const added = toggleList(summaryOf(item));
-  const label = added ? "In My List" : "Add to My List";
-  button.innerHTML = `${added ? icons.check : icons.plus}<span>${label}</span>`;
-  button.setAttribute("aria-pressed", String(added));
+  syncListButtons(mediaType, id, added);
   showToast(added ? "Added to My List" : "Removed from My List");
   updateListCount();
-  renderCurrentView();
+  if (state.view === "my-list") {
+    preview.close();
+    renderCurrentView();
+  } else if (preview.isOpen()) {
+    // Adding or removing the row would move the card out from under its preview.
+    listRowStale = true;
+  } else {
+    syncListRow();
+  }
 }
 
 function handleAction(target: Element): boolean {
@@ -519,11 +687,21 @@ function handleAction(target: Element): boolean {
     if (track) track.scrollBy({ left: direction * track.clientWidth * 0.85, behavior: "smooth" });
     return true;
   }
-  if (action === "hero-dot") {
-    const index = Number(actionEl.dataset.index ?? "0");
-    state.heroIndex = index;
-    renderHeroOnly();
-    startHeroTimer();
+  if (action === "hero-pick") {
+    void showHero(Number(actionEl.dataset.index ?? "0"));
+    return true;
+  }
+  if (action === "filter-genre") {
+    state.genre = actionEl.dataset.genre || null;
+    for (const chip of contentEl.querySelectorAll<HTMLElement>(".chip")) {
+      chip.setAttribute("aria-pressed", String(chip === actionEl));
+    }
+    const grid = contentEl.querySelector<HTMLElement>("#browse-grid");
+    if (grid) grid.innerHTML = browseGrid();
+    return true;
+  }
+  if (action === "browse") {
+    navigate("home");
     return true;
   }
   if (action === "close-modal") {
@@ -545,7 +723,10 @@ function handleAction(target: Element): boolean {
       const runtimeRaw = Number(actionEl.dataset.runtime ?? "");
       const seasonRaw = Number(actionEl.dataset.season ?? "1");
       const episodeRaw = Number(actionEl.dataset.episode ?? "1");
+      const summary = findSummary(mediaType, id);
+      preview.close();
       player.open({
+        art: summary?.backdropPath ?? null,
         mediaType,
         id,
         title: actionEl.dataset.title ?? "Untitled",
@@ -561,7 +742,7 @@ function handleAction(target: Element): boolean {
     return true;
   }
   if (action === "toggle-list") {
-    handleModalToggle(actionEl);
+    handleListToggle(actionEl);
     return true;
   }
   if (action === "retry-home") {
@@ -602,11 +783,11 @@ document.addEventListener("click", (event) => {
   if (handleAction(target)) return;
 
   const trigger = target.closest<HTMLElement>("[data-title-id][data-media-type]");
-  if (trigger && !trigger.closest(".modal")) {
+  if (trigger) {
     const mediaType = trigger.dataset.mediaType;
     const id = Number(trigger.dataset.titleId);
     if ((mediaType === "movie" || mediaType === "tv") && Number.isFinite(id)) {
-      openModal(mediaType, id);
+      openModal(mediaType, id, trigger);
     }
   }
 });
@@ -630,6 +811,10 @@ document.addEventListener("keydown", (event) => {
       closeModal();
       return;
     }
+    if (preview.isOpen()) {
+      preview.close();
+      return;
+    }
     if (document.activeElement === searchInput) {
       if (searchInput.value) {
         searchInput.value = "";
@@ -650,7 +835,7 @@ document.addEventListener("keydown", (event) => {
       const mediaType = active.dataset.mediaType;
       const id = Number(active.dataset.titleId);
       if ((mediaType === "movie" || mediaType === "tv") && Number.isFinite(id)) {
-        openModal(mediaType, id);
+        openModal(mediaType, id, active);
       }
     }
   }
@@ -702,18 +887,23 @@ searchForm.addEventListener("submit", (event) => {
   searchInput.blur();
 });
 
-heroEl.addEventListener("mouseenter", () => {
-  heroPaused = true;
+// The progress bar under the active thumbnail is the timer. CSS pauses it while
+// the hero is hovered or focused, or while something covers the page.
+heroEl.addEventListener("animationend", (event) => {
+  if (event.animationName !== "hero-progress" || reducedMotion.matches) return;
+  const count = heroItems().length;
+  if (state.view === "home" && count > 1) void showHero((state.heroIndex + 1) % count);
 });
-heroEl.addEventListener("mouseleave", () => {
-  heroPaused = false;
-});
-heroEl.addEventListener("focusin", () => {
-  heroPaused = true;
-});
-heroEl.addEventListener("focusout", () => {
-  heroPaused = false;
-});
+
+contentEl.addEventListener(
+  "scroll",
+  (event) => {
+    const track = event.target;
+    if (track instanceof HTMLElement && track.classList.contains("row-track")) updateRowEdges(track);
+  },
+  { capture: true, passive: true },
+);
+window.addEventListener("resize", updateAllRowEdges);
 
 window.addEventListener("scroll", updateHeader, { passive: true });
 window.addEventListener("popstate", () => {
@@ -728,8 +918,18 @@ document.addEventListener(
     if (!(img instanceof HTMLImageElement)) return;
     const art = img.closest<HTMLElement>(".art");
     if (art) art.classList.add("art--failed");
+    img.closest(".title-art")?.classList.remove("has-logo");
     const providerLogo = img.closest<HTMLElement>(".provider-logo");
     if (providerLogo) providerLogo.classList.add("img-failed");
+  },
+  true,
+);
+
+document.addEventListener(
+  "load",
+  (event) => {
+    const img = event.target;
+    if (img instanceof HTMLImageElement && "logo" in img.dataset) keepLogoReadable(img);
   },
   true,
 );

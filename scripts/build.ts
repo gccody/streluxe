@@ -28,8 +28,8 @@ if (!result.success) {
 
 cpSync(resolve(root, "src/index.html"), resolve(dist, "index.html"));
 cpSync(resolve(root, "src/styles.css"), resolve(dist, "styles.css"));
-cpSync(resolve(root, "assets/icon.svg"), resolve(dist, "assets/icon.svg"));
+cpSync(resolve(root, "assets"), resolve(dist, "assets"), { recursive: true });
 
 const output = result.outputs[0];
 console.log(`Built ${output.path.replace(root + "/", "")} (${(output.size / 1024).toFixed(1)} KB)`);
-console.log("Copied index.html, styles.css and assets/icon.svg to dist/");
+console.log("Copied index.html, styles.css and assets/ to dist/");

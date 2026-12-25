@@ -96,6 +96,7 @@ describe("Worker API (live TMDB mode)", () => {
               backdrop_path: "/b.jpg",
               release_date: "1999-10-15",
               vote_average: 8.4,
+              genre_ids: [18, 53, 424242],
             },
             { id: 1, media_type: "person", name: "Someone" },
           ],
@@ -120,6 +121,15 @@ describe("Worker API (live TMDB mode)", () => {
               first_air_date: "2008-01-20",
               vote_average: 8.9,
             },
+          ],
+        });
+      }
+      if (path === "/movie/550/images") {
+        return ok({
+          logos: [
+            { file_path: "/vector.svg", iso_639_1: "en", vote_average: 9 },
+            { file_path: "/textless.png", iso_639_1: null, vote_average: 8 },
+            { file_path: "/logo.png", iso_639_1: "en", vote_average: 5 },
           ],
         });
       }
@@ -153,11 +163,13 @@ describe("Worker API (live TMDB mode)", () => {
       expect(homeRes.status).toBe(200);
       const home = (await homeRes.json()) as {
         source: string;
-        hero: { id: number }[];
+        hero: { id: number; genres: string[]; logoPath?: string | null }[];
         rows: { id: string; items: unknown[] }[];
       };
       expect(home.source).toBe("tmdb");
       expect(home.hero.map((item) => item.id)).toEqual([550]);
+      expect(home.hero[0].genres).toEqual(["Drama", "Thriller"]);
+      expect(home.hero[0].logoPath).toBe("/logo.png");
       expect(home.rows.some((row) => row.id === "popular-tv" && row.items.length === 1)).toBe(true);
       expect(requested.every((u) => u.includes("api_key=test-key"))).toBe(true);
 

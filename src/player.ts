@@ -1,12 +1,14 @@
 import Hls from "hls.js/light";
 import type { MediaType, WatchResponse, WatchStream } from "../shared/types";
 import { fetchWatch, type WatchOptions } from "./api";
-import { escapeHtml, icons } from "./ui";
+import { escapeHtml, icons, imgUrl } from "./ui";
 
 export interface PlayerOpenOptions extends WatchOptions {
   mediaType: MediaType;
   id: number;
   title: string;
+  /** Backdrop shown behind the loading message. */
+  art?: string | null;
 }
 
 export interface PlayerController {
@@ -15,7 +17,7 @@ export interface PlayerController {
   isOpen(): boolean;
 }
 
-export function createPlayer(root: HTMLElement): PlayerController {
+export function createPlayer(root: HTMLElement, onToggle: () => void): PlayerController {
   let activeOptions: PlayerOpenOptions | null = null;
   let response: WatchResponse | null = null;
   let streams: WatchStream[] = [];
@@ -23,6 +25,7 @@ export function createPlayer(root: HTMLElement): PlayerController {
   let sequence = 0;
   let abort: AbortController | null = null;
   let hls: Hls | null = null;
+  let returnFocus: HTMLElement | null = null;
 
   function cleanupHls(): void {
     if (hls) {
@@ -51,7 +54,7 @@ export function createPlayer(root: HTMLElement): PlayerController {
       bits.push(`S${options.season ?? 1} E${options.episode ?? 1}`);
     }
     if (options.year) bits.push(options.year);
-    return bits.join(" · ");
+    return bits.join(", ");
   }
 
   function shellMarkup(options: PlayerOpenOptions, body: string): string {
@@ -61,32 +64,44 @@ export function createPlayer(root: HTMLElement): PlayerController {
       <div class="player-backdrop" data-player-backdrop>
         <div class="player-shell" role="dialog" aria-modal="true" aria-label="${title}">
           <div class="player-head">
+            <button class="player-close" type="button" data-player-close aria-label="Close player" title="Close player">${icons.back}</button>
             <div class="player-heading">
-              <p class="player-kicker">Now playing</p>
               <h2 class="player-title">${title}</h2>
               ${sub ? `<p class="player-sub">${sub}</p>` : ""}
             </div>
-            <button class="player-close" type="button" data-player-close aria-label="Close player">${icons.close}</button>
           </div>
           ${body}
         </div>
       </div>`;
   }
 
-  function stageMarkup(): string {
+  function stageMarkup(options: PlayerOpenOptions): string {
+    const art = options.art
+      ? `<img class="player-art" src="${escapeHtml(imgUrl(options.art, "w1280"))}" alt="">`
+      : "";
     return `
       <div class="player-stage">
         <video class="player-video" id="player-video" controls playsinline preload="metadata"></video>
         <div class="player-overlay" id="player-overlay">
+          ${art}
           <div class="player-spinner" aria-hidden="true"></div>
-          <p id="player-overlay-text">Starting playback…</p>
+          <p id="player-overlay-text">Finding the best stream…</p>
         </div>
       </div>
       <div class="player-info" id="player-info"></div>`;
   }
 
   function renderLoading(options: PlayerOpenOptions): void {
-    root.innerHTML = shellMarkup(options, stageMarkup());
+    render(options, stageMarkup(options));
+  }
+
+  function render(options: PlayerOpenOptions, body: string): void {
+    const opening = !isOpen();
+    if (opening) returnFocus = document.activeElement as HTMLElement | null;
+    root.innerHTML = shellMarkup(options, body);
+    root.firstElementChild?.classList.toggle("is-opening", opening);
+    onToggle();
+    root.querySelector<HTMLElement>("[data-player-close]")?.focus({ preventScroll: true });
   }
 
   function updateInfo(): void {
@@ -115,7 +130,7 @@ export function createPlayer(root: HTMLElement): PlayerController {
     const activeLine = active
       ? `<span class="quality-badge${active.quality >= 2160 ? " quality-badge--4k" : ""}">${escapeHtml(active.qualityLabel)}</span>
          <strong>${escapeHtml(active.provider)}</strong>
-         <span class="player-active-meta">${escapeHtml(active.label)} · ${escapeHtml(active.format.toUpperCase())}</span>`
+         <span class="player-active-meta">${escapeHtml(active.label)}, ${escapeHtml(active.format.toUpperCase())}</span>`
       : "";
     const list = streams
       .map((stream, index) => {
@@ -129,7 +144,7 @@ export function createPlayer(root: HTMLElement): PlayerController {
       .join("");
     info.innerHTML = `
       <div class="player-active">${activeLine}</div>
-      <p class="player-hint">${streams.length} stream${streams.length === 1 ? "" : "s"} · sorted by quality, 4K first · cached metadata ${response.cached ? "(cached)" : "(fresh)"}</p>
+      <p class="player-hint">${streams.length} stream${streams.length === 1 ? "" : "s"}, best quality first</p>
       <div class="player-source-list">${list}</div>
       ${errorList}`;
   }
@@ -165,7 +180,7 @@ export function createPlayer(root: HTMLElement): PlayerController {
     video.onerror = () => {
       const code = video.error?.code;
       fail(
-        `Playback failed for ${stream.provider} (${stream.qualityLabel})${code ? ` · code ${code}` : ""}. Try another source.`,
+        `Playback failed for ${stream.provider} (${stream.qualityLabel})${code ? ` (code ${code})` : ""}. Try another source.`,
       );
     };
 
@@ -208,14 +223,14 @@ export function createPlayer(root: HTMLElement): PlayerController {
     activeIndex = 0;
     renderLoading(options);
     if (!streams.length) {
-      setOverlay("No playable stream found", false);
+      setOverlay("", false);
     }
     updateInfo();
     if (streams.length) loadStream(0, true);
   }
 
   function renderError(message: string, options: PlayerOpenOptions): void {
-    root.innerHTML = shellMarkup(
+    render(
       options,
       `<div class="player-error-panel"><h3>Couldn’t find streams</h3><p>${escapeHtml(message)}</p><button class="btn btn--primary" type="button" data-player-refresh>Try again</button></div>`,
     );
@@ -227,7 +242,6 @@ export function createPlayer(root: HTMLElement): PlayerController {
     abort?.abort();
     abort = new AbortController();
     renderLoading(options);
-    document.body.classList.add("modal-open");
     fetchWatch(options.mediaType, options.id, {
       title: options.title,
       year: options.year,
@@ -289,9 +303,9 @@ export function createPlayer(root: HTMLElement): PlayerController {
     response = null;
     streams = [];
     activeOptions = null;
-    if (!document.querySelector("#modal-root .modal-backdrop")) {
-      document.body.classList.remove("modal-open");
-    }
+    onToggle();
+    if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
+    returnFocus = null;
     return true;
   }
 

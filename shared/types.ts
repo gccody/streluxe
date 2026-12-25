@@ -7,6 +7,8 @@ export interface TitleSummary {
   overview: string;
   posterPath: string | null;
   backdropPath: string | null;
+  /** Transparent title artwork. Only resolved for featured titles and details. */
+  logoPath?: string | null;
   year: string | null;
   voteAverage: number;
   genres: string[];
