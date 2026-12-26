@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { closest, trackNames, type Track } from "../src/tracks";
+import { closest, playbackOrder, trackNames, type Track } from "../src/tracks";
 
 const track = (label: string, language = ""): Track => ({ label, language });
 
@@ -60,4 +60,15 @@ describe("the track closest to an earlier choice", () => {
     expect(closest(tracks, null)).toBe(-1);
     expect(closest([], track("English", "en"))).toBe(-1);
   });
+});
+
+test("dubbed add-on streams stay available and honor a saved language", () => {
+  const turkish = { source: "masoko", label: "RapidVid · Turkish" };
+  const original = { source: "cinejoy", label: "Solara" };
+  const pt = { source: "kydra", label: "Poseidon · Portuguese" };
+  const english = { source: "plavio", label: "MultiMovies · English" };
+  const streams = [turkish, original, pt, english];
+  expect(playbackOrder(streams, null)).toEqual([original, english, turkish, pt]);
+  expect(playbackOrder(streams, track("Português", "pt-BR"))).toEqual([pt, original, english, turkish]);
+  expect(streams[0]).toBe(turkish);
 });

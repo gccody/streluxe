@@ -1,7 +1,7 @@
-import type { ListSource, MediaType, StreamFormat } from "../shared/types";
+import type { ListSource, MediaType } from "../shared/types";
 import type { Env } from "./env";
 import { absoluteUrl, getText, type HeaderMap } from "./http";
-import { parseQualityNumber, qualityFromUrl, type Candidate, type Episode } from "./providers";
+import { formatFromUrl, parseQualityNumber, qualityFromUrl, type Candidate, type Episode } from "./providers";
 
 export type ListSourceType = "index" | "m3u" | "static" | "html";
 
@@ -541,14 +541,6 @@ function normalizeName(value: string): string {
     .replace(/\s+/g, " ");
 }
 
-function listFormat(url: string): StreamFormat {
-  const lower = url.toLowerCase().split("?")[0] ?? "";
-  if (lower.endsWith(".m3u8") || lower.endsWith(".m3u")) return "hls";
-  if (lower.endsWith(".mkv")) return "mkv";
-  if (lower.endsWith(".mp4") || lower.endsWith(".m4v") || lower.endsWith(".webm")) return "mp4";
-  return "file";
-}
-
 function parseEpisodeMarker(name: string): { season: number; episode: number } | null {
   const sxe = name.match(/s(\d{1,2})[\s._-]*e(\d{1,3})/i);
   if (sxe) return { season: Number(sxe[1]), episode: Number(sxe[2]) };
@@ -624,7 +616,7 @@ export async function resolveListCandidates(
             label: item.name.slice(0, 90),
             url: item.url,
             headers: { ...sourceHeaders, ...itemHeaders },
-            formatHint: listFormat(item.url),
+            formatHint: formatFromUrl(item.url),
             hintQuality: hint || undefined,
           });
         }

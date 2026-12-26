@@ -6,5 +6,7 @@ export interface Env {
   TMDB_REGION?: string;
   STREAM_PROXY_SECRET?: string;
   STREAM_CACHE_TTL_SECONDS?: string;
+  BROWSER_RESOLVER_URL?: string;
+  BROWSER_TOKEN?: string;
   ADMIN_TOKEN?: string;
 }

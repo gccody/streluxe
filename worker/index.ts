@@ -97,14 +97,14 @@ async function handleApi(
         configured: live,
         source: live ? "tmdb" : "demo",
         region,
-        providers: await listProviders(),
+        providers: await listProviders(env),
       },
       { headers: { "Cache-Control": "no-store" } },
     );
   }
 
   if (path === "/api/providers") {
-    return json({ providers: await listProviders() });
+    return json({ providers: await listProviders(env) });
   }
 
   const watchMatch = /^\/api\/watch\/(movie|tv)\/(\d+)$/.exec(path);

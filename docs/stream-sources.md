@@ -533,3 +533,453 @@ plexstream, and were not tested; verify each option before relying on it.
 
 If you keep the built-in providers, `resolve.rs` and `sites/` are where all the
 endpoint, token and decryption logic lives. If you don't, leave both out.
+
+## Streluxe addition — VidSrc.buzz
+
+Streluxe registers the player used by 2Embed once as `vidsrcbuzz`.
+The worker reads the inline JSON in `var Q` from
+`https://vidsrc.buzz/embed/{movie/id or tv/id/season/episode}?b=2embed`.
+It prefers an English server and sends its reference and the page token to
+`/pl/api.php?a=play`. Only same-origin HLS responses at `/_stream?id=…`
+are accepted. Keep the browser user agent, player origin and root referer
+consistent across requests. Segment URLs can end in .jpg.
+
+The worker probe and an FFmpeg first-segment frame decode passed for Fight Club
+(TMDB 550). Breaking Bad S01E01 returned an MKV labeled MP4 and was skipped.
+
+## Optional browser providers
+
+VidCore, VidNest and Viduki publish their HLS URLs during browser playback. The
+default Worker stays serverless. These providers appear in the provider list and
+participate in resolution only when both settings below are present.
+
+1. Run a copy of `scripts/browser-provider.mjs` in an isolated Node environment
+   with `playwright-core` (tested with 1.66.1) and Chromium available. Set
+   `CHROMIUM_PATH` to the executable if using a separate Chromium installation.
+   Restrict browser network access to public destinations and keep the environment
+   free of other credentials. The players load third-party scripts. Use full
+   Chromium rather than headless-shell where Cloudflare checks the browser.
+2. Set `BROWSER_TOKEN` to a long random secret and run
+   `node browser-provider.mjs`. The helper listens on loopback port 8789
+   (override with `PORT`) and accepts four concurrent lookups.
+3. For local Wrangler development put the matching `BROWSER_TOKEN` and
+   `BROWSER_RESOLVER_URL=http://127.0.0.1:8789` in `.dev.vars`. For a deployed
+   Worker use a reachable HTTPS reverse proxy to the helper and store the token
+   as a Worker secret. Rate limit the proxy and avoid logging signed URLs.
+
+The helper visits the movie or episode in a fresh Chromium context. VidCore and
+VidNest need a centre click and expose `/master.m3u8` on their own CDN hosts.
+Viduki is the current player behind `vidsrc.wtf`; its URL is
+`https://www.viduki.net/1/{movie/id | tv/id/season/episode}`. It autoplays without
+a click and exposes `/movie/<id>/bigtits.m3u8` or `/tv/<id>/bigtits.m3u8` on
+`cdn2.ngcloud.app`. The CDN returns HTTP 403 without
+`Referer: https://www.viduki.net/`, so the Worker sends that header (and the
+matching `Origin`) through the proxy. The Worker accepts playlists only from the
+observed CDN host and path for each provider. CDN rotation may require updating
+those checks. Media requests go through the existing Worker proxy, so IP-bound
+URLs may fail across hosts.
+
+Two other failed embed candidates worked in Chromium but duplicated existing
+providers: `vidfast.vc` (and `vidfast.net`, which redirects there) returned the
+same `moon.goldenkite.top/vd/...` path as VidCore, and `cinesrc.st` returned the
+same `nebula.bright67.online` stream as CineJoy · Nebula. They were not added a
+second time. BingeAPI, MultiEmbed/StreamingNow and EmbedMaster redirected their
+pages to Google during the browser check; `vidsrc.sh` uses a devtools detector
+and a nested player gate that did not expose media in headless Chromium; Icefy
+stayed on a Cloudflare challenge.
+
+Local Worker probes and FFmpeg frame decodes passed for Fight Club (550) and
+Breaking Bad (1396, S1E1) at 1080p on VidCore and 480p on VidNest. VidNest's
+2160p movie variant returned HTTP 502 during testing. Master playlist resolution
+reports the highest advertised quality even when a rendition fails. Viduki
+resolved Fight Club, Inception, The Matrix, Interstellar, Breaking Bad S02E02,
+Game of Thrones S01E01 and Stranger Things S01E01 in about 2–3 seconds each;
+the Worker probe and FFmpeg decode passed for its movie and episode playlists
+(Fight Club 720p, decoded 1920×800; Breaking Bad S01E01 480p, decoded
+854×480). Local Chromium **Speed and source** playback also passed for both
+titles. The helper retries once on a transient browser/site failure and returns
+the page's measured video height so the quality sort can rank Viduki normally.
+
+## Rejected or unverified sources
+
+Checked while adding VidSrc.buzz, VidCore and VidNest (December 2026, from this
+machine). Results can vary by region, DNS and time; re-test before revisiting.
+
+| Candidate | Result |
+| --- | --- |
+| VidSrc.sh / VidSrc.to / VidSrc v2 | Stream API reached and two HLS cast URLs extracted, but both returned HTTP 403; no reliable independent extraction. |
+| VidLink (`vidlink.pro`) | Movie/TV embed pages loaded, but the stream API returned `null` or unsuitable file links. |
+| VidFast (`vidfast.pro` / `vidfast.vc`) | Redirected to an HTTP 403 Forbidden response. |
+| MultiEmbed / StreamingNow (`multiembed.mov`) | Player pages loaded, but no playable media URL was verified. |
+| EmbedMaster (`embedmaster.link`) | Correct movie/TV titles returned, but no playable media URL was verified. |
+| VidSrc.cc | HTTP 522. |
+| VidSrc.vip | Could not resolve host. |
+| VidSrc.icu | Could not resolve host. |
+| VidSrc.rip | TLS certificate verification failed (`curl` error 60). |
+| VidSrc.wtf | API returned an HTML player page at the time. It now redirects to `viduki.net`, which resolves both movies and episodes through the optional `viduki` browser provider. |
+| VidSrc.me | Player page loaded; no playable stream verified. |
+| VidSrc.xyz / Embed.su / AutoEmbed / MoviesAPI / 111movies / VidBinge | Connection or DNS failures during testing. |
+| MoviesAPI.club | Could not resolve host. |
+| StreamProvider (`streamprovider.byteful.me`) | Could not resolve host. |
+| Vidzee / Videasy / Vidora / SuperEmbed | No playable stream verified (`vidora.su` API returned a 302 redirect). |
+| 2Embed (`2embed.cc`) | Duplicate of the implemented `vidsrcbuzz` backend; not registered twice. |
+
+For dynamically extracted candidates, the test criterion was a real playable
+HLS or MP4 verified through the Worker probe and, where possible, an FFmpeg
+frame decode. Pages that merely loaded or returned a title were not enough to
+register a provider.
+
+## AhoyList Movies & TV sites — verification
+
+Checked 2026-12-26 from this machine by fetching each Movies & TV Shows entry on
+<https://ahoylist.net/movies-and-tv-shows>. The page listed 43 sites, matching the
+43 reference presets above. This checks **homepage reachability only**, not stream
+resolution or playback; repeated checks showed some DNS and Cloudflare results can
+fluctuate. “CF markers” means the response contained Cloudflare challenge strings
+even when the HTTP status was 200.
+
+Summary: 35 homepages returned HTTP 200, 7 returned HTTP 403 behind Cloudflare,
+and 1 timed out. Eight AhoyList sites are covered in Streluxe by built-in or
+Ployan backends (`cno`, `mapple`, `cinemaos`, `goojara`, and the four Ployan
+sites `fmoviess`, `soap2dayhd`, `123moviesfree`, `yesmovies`); the rest are only
+documented as reference presets unless noted below.
+
+| AhoyList site | Preset | Homepage check | In Streluxe | Notes |
+| --- | --- | --- | --- | --- |
+| `soap2night.cc` | `hokejatv` | 200 (CF markers) | not implemented | AhoyList label differs from destination (`hokejatv.com`, title “Discover · Reel”); CF markers in page. |
+| `wmovies.cc` | `wmovies` | 403 (CF challenge) | not implemented | CF challenge page. |
+| `dacify.net` | `dacify` | 200 | not implemented |  |
+| `ramoflix.org` | `ramoflix` | 200 | not implemented |  |
+| `doraby.com` | `doraby` | 200 | blocked in reference | Homepage loads; reference preset reports Cloudflare challenge on pages. |
+| `hydrahd.app` | `hydrahd` | 200 (CF markers) | not implemented | CF markers in page. |
+| `goojara.to` | `goojara` | 200 | implemented (`worker/sites.ts`) |  |
+| `7movies.la` | `7movies` | 200 | not implemented |  |
+| `aether.ist` | `aether` | 200 | blocked in reference | Homepage loads; reference preset blocked (in-browser extractors + FebBox token). |
+| `movy.sc` | `movy` | 200 | not implemented |  |
+| `flixer.gd` | `flixer` | 200 | blocked in reference | Homepage loads; reference preset blocked (WASM fingerprint-derived API key). |
+| `moviebite.org` | `moviebite` | 200 (CF markers) | blocked in reference | CF markers in page. |
+| `primeshows.org` | `primeshows` | 200 (CF markers) | not implemented | CF markers in page. |
+| `cno.to` | `cno` | 200 (CF markers) | provider `cno` implemented | CF/Turnstile markers in page; site catalog preset not implemented in Streluxe. |
+| `shuttletv.pk` | `shuttletv` | timeout (20s) | blocked in reference | Connection timed out after 20s (earlier check: DNS failure). |
+| `popcornmovies.st` | `popcornmovies` | 403 (CF challenge) | blocked in reference | HTTP 403 CF challenge (earlier check: DNS failure). |
+| `rivestream.app` | `rivestream` | 403 (CF challenge) | blocked in reference | HTTP 403 CF challenge (earlier check: DNS failure). |
+| `stellar.rip` | `stellar` | 200 | not implemented | Redirects to `/en`. |
+| `onionplay.ae` | `onionplay` | 200 (CF markers) | not implemented | Redirects to `onionplay.media`; CF markers in page. |
+| `lookmovie2.to` | `lookmovie2` | 200 | blocked in reference | Homepage loads; reference preset blocked (reCAPTCHA page). |
+| `pressplayz.top` | `pressplayz` | 200 | not implemented |  |
+| `nepu.io` | `nepu` | 403 (CF challenge) | blocked in reference | HTTP 403 CF challenge. |
+| `fmovies.co` | `fmoviess` | 200 | Ployan `fmoviess` implemented | AhoyList URL is `fmovies.co`; Streluxe Ployan home is `ww1.fmoviess.org`. |
+| `soap2dayhd.net` | `soap2dayhd` | 200 | Ployan `soap2dayhd` implemented |  |
+| `azmovies.to` | `azmovies` | 200 (CF markers) | blocked in reference | Redirects to `/verify`; CF + Turnstile markers. |
+| `mapple.fun` | `mapple` | 200 | provider `mapple` implemented | Site catalog preset not implemented in Streluxe. |
+| `lemovie.site` | `lemovie` | 403 (CF challenge) | blocked in reference | HTTP 403 CF challenge. |
+| `reelix.ac` | `reelix` | 200 (CF markers) | not implemented | CF markers in page. |
+| `latestmovies.net` | `latestmovies` | 200 | not implemented |  |
+| `officialmoviebox.com` | `officialmoviebox` | 200 | blocked in reference | Homepage loads; reference preset blocked (play API returns no streams in unsupported regions). |
+| `hdtoday.zip` | `hdtoday24` | 200 | not implemented | Homepage loads; reference catalog lister uses the hdtoday catalog. |
+| `cinebytv.com` | `cinebytv` | 200 (CF markers) | not implemented | CF markers in page. |
+| `ridomovie.to` | `ridomovie` | 403 (CF challenge) | blocked in reference | HTTP 403 CF challenge. |
+| `123moviesfree.net` | `123moviesfree` | 200 (CF markers) | Ployan `123moviesfree` implemented | Redirects to `ww9.123moviesfree.net`; CF markers in page. |
+| `willowmovies.com` | `willowmovies` | 200 | not implemented |  |
+| `vidplay.top` | `vidplay` | 200 (CF markers) | not implemented | CF markers in page. |
+| `cinemaos.live` | `cinemaos` | 403 (CF challenge) | provider `cinemaos` implemented | HTTP 403 CF challenge; site catalog preset not implemented in Streluxe. |
+| `yesmovies.ag` | `yesmovies` | 200 | Ployan `yesmovies` implemented | Redirects to `ww2.yesmovies.ag`. |
+| `dulo.foo` | `dulo` | 200 | blocked in reference | Homepage loads; reference preset blocked (proof-of-work captcha + Turnstile). |
+| `primewire.mov` | `primewire` | 200 (CF markers) | not implemented | CF markers in page. |
+| `moviepire.ru` | `moviepire` | 200 | not implemented |  |
+| `flicker-mini.pages.dev` | `flickermini` | 200 | blocked in reference | Homepage loads; reference preset blocked (queries TMDB with embedded key, no site catalog). |
+| `m4uhd.page` | `m4uhd` | 200 (CF markers) | blocked in reference | Redirects to `ww2.m4uhd.page`; CF markers in page. |
+
+## Additional third-party sources
+
+Checked locally on 2026-12-26. These providers run in the Worker by default, with
+no separate browser service or API key. The provider count includes Masoko once
+because a single lookup returns multiple hosts.
+
+### WebStreamr Masoko
+
+The [add-on manifest](https://mc.masoko.net/manifest.json) accepts TMDB IDs.
+The Worker enables the `multi`, `en`, `de` and `tr` language groups and makes
+one request to `mc.masoko.net/{config}/stream/...` per uncached lookup.
+
+- Movies use `/stream/movie/tmdb:{id}.json`.
+- Episodes use `/stream/series/tmdb:{id}:{season}:{episode}.json`.
+- Match `behaviorHints.bingeGroup` and take at most one HLS playlist from
+  FilmiZip via AbStream and one per AllMovieLand language (English, Hindi,
+  Tamil and Telugu). Also accept the observed RapidVid Turkish path on
+  `s\d+.cdnimgs9377.shop` / `s\d+.cdnimg1399.shop`, the Vidara German path on
+  `s\d+-s\d+.97bf1.com` and the Vidsonic German path on
+  `fr-cdn-0-vs.zfs-bucket.online`.
+  The language labels come from the add-on. They were not independently
+  checked by listening. Availability varies per title.
+- Accept only the observed paths and hosts; use locally defined `Referer` or
+  `Origin` headers and ignore add-on-supplied headers, external links, files
+  and duplicate providers.
+- Vidsonic master playlists carry no duration, so the probe reads the first
+  rendition and rejects it when its duration differs from the title runtime
+  by more than 5%. This caught a German stream of The Matrix that ran about
+  12 minutes longer than the film.
+- Keep signed links out of fixtures and logs. If a cached link expires,
+  use **Look for sources again** to request fresh links.
+
+| Local Worker test | Results |
+| --- | --- |
+| Inception (27205) | All four AllMovieLand languages plus FilmiZip/AbStream. All five playlists ran 8,888 seconds. The highest variants decoded at 1280×532 for AllMovieLand and 1920×800 for AbStream. The Tamil and Telugu links returned byte-identical first segments, so distinct dubs remain unconfirmed. Later, RapidVid Turkish (8,888 seconds, decoded 1920×800) and Vidsonic German (8,888 seconds, decoded 1280×532) also passed. |
+| Breaking Bad (1396) S01E01 | AllMovieLand English and Hindi plus AbStream, each 3,487 seconds. All three decoded. The top AllMovieLand variant advertised 1920×1080 but decoded at 1280×720. AbStream decoded at 1920×1080. |
+| Fight Club (550) | AllMovieLand Hindi only among accepted hosts. 8,348 seconds. Top variant advertised 1920×801 and decoded at 1280×534. RapidVid Turkish also passed (8,348 seconds, decoded 1920×800). |
+| Game of Thrones (1399) S01E01 | Vidara German passed at 3,697 seconds, decoded 1920×1080. Also offered English and Hindi AllMovieLand and AbStream. |
+| The Matrix (603) | RapidVid Turkish passed at 8,181 seconds, decoded 3840×1600 despite the add-on's 1600 label. Vidsonic German returned 8,878 seconds for a 136-minute film, so the runtime check rejects it. |
+| Big Buck Bunny, Sintel, The General, Night of the Living Dead | No eligible Masoko streams in the Worker run. |
+
+The player ranks HLS by advertised resolution. Source names and labels identify
+different offers even when the reported resolutions are identical.
+
+### FenixFlix
+
+The [FenixFlix add-on](https://fenixflix.fenixhub.online/manifest.json) serves
+Portuguese-dubbed and subtitled movies and episodes from TMDB IDs. Its relay
+links on `stream.fenixhub.online/ff/r/...` redirect to a mirror. The resolver
+requests a redirect check, accepts only the three observed mirror hosts, and
+keeps one copy each of FenixHub, Hollymovies, Zeus and Badger:
+
+- **FenixHub** (`fenixflix-fenixhub-dub-*`) and **Zeus/Badger** direct MP4s on
+  `shy-rain-0798.i3c2953iaijq.workers.dev` and
+  `passing-melinda-onomed1-d0cbec40.koyeb.app`.
+- **Hollymovies** HLS on `embedplayer2.xyz`.
+- **Zeus/Badger** subtitled MP4 copies are kept separately with the
+  `Subtitled` label.
+
+Duplicate mirrors, non-media redirects and untrusted hosts are skipped. MP4
+offers are probed with a 12-byte range request and must return `206` with an
+`ftyp` box. The player ranks English/original audio ahead of Portuguese
+offerings unless a saved track asks for Portuguese, while leaving every
+dubbed stream available.
+
+Verified with the local Worker, FFmpeg and the Chromium player: Inception
+(27205) Zeus Portuguese and Subtitled MP4s decoded at 1920×1080; Breaking Bad
+S01E01 Hollymovies HLS ran 2,887 seconds and decoded at 1280×720; The Matrix
+Hollymovies HLS decoded at 1920×796. FenixFlix intermittently returned no
+offer for Breaking Bad S01E01, and one episode source disappeared on refresh.
+
+### Kydra Web
+
+[Kydra Web](https://kydra-addon.vercel.app/manifest.json) returns Portuguese
+options for movies and series by TMDB ID. The resolver accepts only three known
+routes:
+
+- **Kratos** direct MP4s from R2, bound to the requested TMDB title:
+  `pub-85b144efe7c44f82b73f697fc8af4937.r2.dev/filmes/{tmdb}.mp4` for movies and
+  `pub-1a58381da26d4f2c8f093296c23c8d8e.r2.dev/series/{tmdb}/t{season}/e{episode}.mp4`
+  for episodes.
+- **Poseidon** HLS at `res.good-videos.net/.../hls/index.m3u8`.
+- **Atena** HLS at `kydra-addon.vercel.app/hls/atena/...m3u8`; lower-quality
+  renditions of the same file are collapsed to one offer.
+
+Unknown hosts and unbound direct files are ignored. Kratos MP4s are probe-checked
+for `206` and an `ftyp` box. Verified with FFmpeg and the Chromium player:
+Inception Kratos 1080p MP4, Game of Thrones S01E01 Kratos MP4 and Atena HLS
+(decoded 1920×1080), Breaking Bad S02E02 Poseidon HLS (advertised 720p, decoded
+848×480), and Stranger Things S01E01 Atena HLS (decoded 1920×1080).
+
+### PlavioHD
+
+[PlavioHD](https://hd.plavio.site/manifest.json) aggregates several sources.
+The default unconfigured lookup often exceeded the Worker budget, so requests
+enable only the three verified sources: `source_MoviesBazar`,
+`source_MultiMovies` and `source_Cinejoy`. Accepted offers are:
+
+- **MultiMovies** HLS on `img1.hscow.com` / `img1.fcxmb.com`, forwarding only
+  the `Origin` and `Referer` expected by its CDN.
+- **CineJoy · Nebula** HLS on `nebula.bright67.online`. Its master playlist can
+  be served as `image/jpeg` or with nested `playlist.jpg` names. The proxy
+  treats it as HLS and leaves fMP4 boxes intact even when the response has an
+  image media type.
+- **MoviesBazar** HLS on `vz-3e1cd9de-c9b.b-cdn.net`; the English and Hindi
+  entries share one open playlist with separate audio tracks.
+
+Add-on-supplied headers are ignored. Verified with the local Worker, FFmpeg
+and the Chromium player: Inception CineJoy · Nebula HLS (8,888 seconds, decoded
+2592×1080) and MultiMovies · English (8,348 seconds on Fight Club, decoded
+1280×720); Breaking Bad S01E01 CineJoy · Nebula HLS decoded 640×360. Some
+titles still time out on the PlavioHD lookup itself; the player reports the
+error per-provider and continues with other sources.
+
+### CineJoy Solara direct
+
+`cinejoy` calls `cno.to/api/{movie|tv}/{tmdb}` to obtain the IMDb ID, then builds
+the Solara HLS URL `vedge.cursed.st/{movie|tv}/{imdb}[/{season}/{episode}]/master.m3u8`
+with the `Origin` and `Referer` expected by `cinejoy.pk`. Non-matching IDs or
+malformed IMDb IDs are skipped. Verified with FFmpeg: Fight Club, Inception,
+The Matrix and Interstellar movies; Breaking Bad S02E02, Game of Thrones S01E01
+and Stranger Things S01E01 episodes. Advertised quality (720–1080p) exceeded
+the decoded output (640×266–640×360) on these samples.
+
+### Indexed films
+
+The Worker looks up TMDB movie IDs locally before sending requests to any of
+these services. Episodes and unrelated movies incur no requests to them.
+The index lists possible matches. The Worker probes each offer before use.
+
+- **Wikimedia Commons** — [Wikidata Query Service](https://query.wikidata.org/)
+  linked 3,050 TMDB movie IDs to videos marked as full works. The generated
+  index keeps one WebM per movie, covering 2,858 IDs. The resolver uses
+  [MediaWiki videoinfo](https://commons.wikimedia.org/w/api.php?action=help&modules=query%2Bvideoinfo)
+  for the original upload on `upload.wikimedia.org` and its actual height.
+  The player now identifies WebM separately from MP4. Browser codec support varies.
+- **Internet Archive** — 823 of those IDs also had an Archive identifier
+  and runtime in minutes. Read [item metadata](https://archive.org/metadata/The_General_Buster_Keaton)
+  and select the highest public MP4 within 20% of that runtime. This excludes
+  short extras and split copies such as the five reels of `Nosferatu_DVD_quality`.
+  Filename quality can be misleading. For example, one 1080p-named Night of
+  the Living Dead derivative was 640×480. A separate 1920×1080 MP4 was available.
+  The Archive title search returned 19 matches for The General, including unrelated
+  films. The resolver uses identifiers instead of fuzzy title searches.
+- **Blender Open Movies** — match eight TMDB IDs to individual videos in
+  [Blender's PeerTube channel](https://video.blender.org/video-channels/blender_open_movies/videos).
+  Choose the highest direct MP4 on `video.blender.org` by file height.
+  All eight passed the Worker probe. Elephants Dream was 720 pixels high,
+  Big Buck Bunny 1080, Sintel 818, Tears of Steel 800, both Caminandes
+  sequels 1080, Spring and Sprite Fright 804. The Big Buck Bunny listing
+  mentions 4K but the largest direct MP4 was 1080p. The older
+  [Blender download directory](https://download.blender.org/peach/bigbuckbunny_movies/)
+  offered ZIP files.
+
+Run `bun scripts/index-films.ts` to regenerate `worker/films.json` from Wikidata
+and review the diff. Builds do not fetch this data. The query joins TMDB movie
+ID (P4947) to video (P10) with object role (P3831) Q89347362, excluding
+trailers such as the second video on Night of the Living Dead. P724 and P2047
+supply the optional Archive ID and duration. Blender video IDs are maintained
+in `worker/films.ts`. These mappings add playback options to existing TMDB
+titles. They do not add titles to the demo catalog.
+
+| Local Worker test | Direct streams with successful range reads and FFmpeg frame decodes |
+| --- | --- |
+| Big Buck Bunny (10378) | Commons WebM 4000×2250 and Blender MP4 1920×1080 |
+| Sintel (45745) | Commons WebM 2160 pixels high and Blender MP4 818 pixels high |
+| The General (961) | Commons WebM 960×720 and Archive MP4 640×480 |
+| Night of the Living Dead (10331) | Commons WebM and Archive MP4, both 1920×1080 |
+
+### Reproducing the playback checks
+
+1. Apply the local migrations and run `bun run dev`. Check `/api/providers`
+   for `masoko`, `fenixflix`, `kydra`, `plavio`, `cinejoy`, `commons`, `archive`
+   and `blender` (17 default providers in all).
+2. Use `/api/watch/movie/27205?refresh=1` or
+   `/api/watch/tv/1396?season=1&episode=1&refresh=1`. Substitute the other
+   IDs above (for example 550, 603, 1399, 66732, 157336). Read the returned
+   `playUrl` on the same Worker origin.
+3. For HLS follow the signed variant link, check the total EXTINF duration,
+   and fetch the first signed media segment. Decode the segment with
+   `ffmpeg -v error -i segment.ts -an -frames:v 1 -f framecrc -`.
+   For direct files check HTTP 206 on `Range: bytes=1000000-1000009` and
+   run the same decode with the absolute Worker play URL as input. For
+   image-named fMP4 fragments, prepend the playlist's `#EXT-X-MAP` init file.
+4. In the local Chromium player open **Speed and source**, select a source,
+   and confirm playback time advances with a decoded video size. This passed
+   for AllMovieLand English on Inception, FilmiZip/AbStream on Breaking Bad
+   S01E01, Commons and Blender on Big Buck Bunny, Archive on The General,
+   Kydra Kratos on Fight Club, FenixFlix Zeus on Stranger Things S01E01 and
+   Hollymovies on The Matrix, PlavioHD CineJoy · Nebula on Inception,
+   MultiMovies · English on Fight Club, CineJoy Solara on Fight Club, and
+   Masoko Vidara · German on Game of Thrones S01E01.
+
+These tests used local Wrangler and an isolated D1 database. They covered
+startup and seeking via byte ranges. Full viewings, link lifetimes and
+production Cloudflare egress were not tested.
+
+### DNS ad-blocker check
+
+This network's router (GL.iNet at `192.168.1.1`) filters DNS on port 53 and
+intercepts queries sent to external resolvers (for example `doubleclick.net`
+returns `0.0.0.0` even when querying `1.1.1.1` or `8.8.8.8`). Comparing the
+system resolver and the router directly with Cloudflare DoH showed that none
+of the Streluxe provider API or media hosts are blocked: Masoko, FenixFlix,
+Kydra, PlavioHD, CineJoy Solara, TMDB, Commons, Archive, Blender, the embed
+providers, Viduki (`www.viduki.net`, `cdn2.ngcloud.app`, `doomsday.mom`),
+and their observed CDN/relay hosts all resolved normally. No bypass
+was required; production Workers use Cloudflare's own DNS and are unaffected
+by this home router.
+
+The failed and unverified candidates in the tables below were also rechecked
+on 2026-12-26 against both the router and DoH. **None was blocked by the DNS
+ad blocker.** Only `static.cloudflareinsights.com` (an unrelated Cloudflare
+analytics script, not a provider endpoint) returned the blocked `0.0.0.0`
+answer, and `lander.parity.domains` (a parking host on an add-on directory
+page) did likewise.
+
+| DNS result for failed candidates | Domains |
+| --- | --- |
+| Resolved normally through the router; failure was at the HTTP/API/content layer, not DNS | `webstreamr.hayd.uk`, `webstreamr-is-deprecated.elfhosted.com`, `prx-fr-t-2.vmptp.online`, `prx-1546-ant.vmptp.online`, `prx-1560-ant-t.vmpx.online`, `prx-1350-ant-d.vmpx.online`, `vidmoly.biz`, `hubcloud.mov`, `hubdrive.blog`, `api.aniflow.cc`, `cine.su`, `koddo.to`, `streams.icefy.top`, `api.tulnex.com`, `streamdata.vaplayer.ru`, `player.vidzee.wtf`, `api.anyembed.xyz`, `fsharetv.cc`, `player.nhdapi.com`, `popr.ink`, `vidsrc.sh`, `vidsrc.to`, `vidsrc.cc`, `www.vidsrc.cc`, `vidsrc.net`, `vidsrc-embed.ru`, `vidsrc.me`, `vidsrc.wtf`, `vidsrc.rip`, `embedflix.top`, `bingeapi.st`, `vidfast.net`, `vidfast.pro`, `vidfast.vc`, `cinesrc.st`, `player.videasy.net`, `vidora.su`, `multiembed.mov`, `embedmaster.link`, `embed.su`, `autoembed.co`, `111movies.com`, `vidbinge.com`, `fastcine.cc`, `addon.fastcine.cc`, `bcdnxw.hakunaymatata.com`, `sbcdnw.hakunaymatata.com`, `stravo.site`, `hyper.stravo.site`, `v2.stravo.site`, `cdn.stravo.site`, `iracemaflix-addon.eu.cc`, `apixtream-production.up.railway.app`, `muvibox.znzcloud.my.id`, `proxy.znzcloud.my.id`, `macdn.aoneroom.com`, `nightknight-cinema.nightknight24.workers.dev`, `hdhub.thevolecitor.qzz.io`, `pipe.boringways.workers.dev`, `supreme.aqvenr.workers.dev`, `965d83ef8484-stremio-latino.baby-beamup.club`, `79-182-27-188.sslip.io`, `watch.brstream.cc`, `vid7102402.hclod.qzz.io`, `s3.us-east-2.wasabisys.com`, `showbox.codiv.dpdns.org`, `froststream.cc`, `streamx.electron.al`, `pleiadesstream.duckdns.org`, `cotonetnet-cotonet.hf.space`, `boss.cotonet-net.workers.dev`, `stremio.yukistreams.xyz`, `bestcine.dpdns.org`, `lat-add.lzid.me`, `panal.lat-add.com`, `veyra.shardweb.app`, `bxstream.fun`, `stremy.eu`, `www.aistreams.org`, `cncverse.dpdns.org`, `stremverse1.alwaysdata.net`, `stream.pencarimovie.com`, `addon.notorrent2.workers.dev`, `flixnest.app`, `pengu.uk` |
+| Genuinely dead on both router and public DoH (not blocked locally) | `api.imdbapi.dev`, `hdtoday.rs`, `moviesapi.club`, `streamprovider.byteful.me`, `vidly.to`, `vidsrc.hair`, `vidsrc.icu`, `vidsrc.vip`, `vidsrc.xyz`, `vidsrcapi.com`, `autoembed.cc` (NXDOMAIN); `www.vidking.net` (SERVFAIL) |
+| The router's relay apexes have no address record; `prx-*` subdomains above resolve normally | `vmptp.online`, `vmpx.online` |
+
+### Other candidates checked
+
+Some leads came from the [CinePro provider survey](https://github.com/ChrisColeTech/giga-stream/blob/main/docs/15-CINEPRO-CORE-API.md)
+and [AniFlow documentation](https://github.com/realmichaelstetson/AniFlow-API).
+Results below describe this machine and test window. A failed request does
+not establish that a service is permanently unavailable.
+
+| Candidate | Observation and decision |
+| --- | --- |
+| Original WebStreamr (`webstreamr.hayd.uk`) | Manifest and movie/series requests redirected to the HTML retirement notice. Masoko is a separate working instance. |
+| Masoko Vidmoly | Breaking Bad S01E01 delivered a 1600×900 H.264 segment. Fight Club and Game of Thrones returned 403 on the first segment after successful playlists. Inception returned 403 on the master. Too unreliable to register. |
+| Masoko Vidrock, Vidlink, HubCloud | Vidrock duplicated an existing provider. Three of four Fight Club relays returned 502. Vidlink returned external/download links and HubCloud offered a large MKV. No verified independent HLS path. |
+| AniFlow (`api.aniflow.cc`) | Homepage worked. Movie and TV JSON and playlist attempts for 550, 27205, 10378 and 1396 returned 404 or timed out. The 550 response reported no sources. |
+| Cine.su / Koddo | The tested TMDB watch path returned 404. The homepage redirected to Koddo, where watch pages used site-specific IDs. No direct playlist verified. |
+| Icefy | Movie and episode requests returned 403 with a Cloudflare challenge. |
+| Tulnex | Icefy and Onion endpoints returned 429. |
+| VidApi, VidZee, AnyEmbed, FshareTV | VidApi movie, VidZee server 0, AnyEmbed API root and FshareTV IMDb movie path returned 404. FshareTV homepage loaded. |
+| MafiaEmbed | TLS hostname mismatch on `player.nhdapi.com`. |
+| Popr, VidSrc.cc | Requests timed out. |
+| VidSrc Hair, VidSrcAPI, Vidly.to, VidKing | DNS failures. |
+| VidSrc.net and VidSrc-Embed.ru | TLS certificate validation failed. |
+| EmbedFlix.top | Parked domain. |
+| BingeAPI, VidFast.net, CineSrc.st | Embed HTML loaded. VidFast redirected to `.vc`. No standalone media verified. Sandboxed Chromium could not start for third-party page checks on this host. |
+| Nuvio Streams and Stremio Direct Stream | Documentation review only. No public playback endpoint verified. |
+| ID mapping alternatives | Anonymous TMDB external-ID requests returned 401, Cinemeta's TMDB movie path returned 404, and `api.imdbapi.dev` failed DNS. Cno exposed an IMDb ID for 550. Masoko accepts TMDB IDs directly, so no conversion service is required. |
+
+### Second survey — Stremio add-ons
+
+Another pass checked the HTTP-stream listings on
+`stremio-addons.net` (pages 1–6), plus add-ons named in the CinePro/AniFlow
+leads. Requests were made from this machine on 2026-12-26; availability may
+vary by region and time. The four providers promoted from this pass are
+documented above (`fenixflix`, `kydra`, `plavio` and `cinejoy`), along with
+the extra Masoko language routes.
+
+| Candidate | Observation and decision |
+| --- | --- |
+| FenixFlix | Registered as `fenixflix`. Verified MP4/HLS streams and player playback (see above). |
+| Kydra Web | Registered as `kydra`. Verified Kratos MP4, Poseidon HLS and Atena HLS (see above). |
+| PlavioHD | Registered as `plavio`. Verified MultiMovies, CineJoy · Nebula and MoviesBazar routes (see above). Add-on listing returned no series for Breaking Bad and times out intermittently. |
+| CineJoy (Solara direct) | Registered as `cinejoy`. Verified movies and episodes via IMDb ID mapping (see above). |
+| Masoko extra languages | RapidVid Turkish, Vidara German and Vidsonic German registered; Vidsonic's The Matrix offer failed the runtime check. |
+| FastCine Grátis | Movie lookup returned only a Discord promotion link; the series lookup returned one MP4 on `addon.fastcine.cc/q/...`, which returned HTTP 429 on the probe. Not registered. |
+| Hyper, Stravo, Stravo II | Offers were DASH or MP4 links on `bcdnxw.hakunaymatata.com`; direct range probes returned HTTP 426. Not registered. |
+| Iracemaflix | Movie lookup for Inception returned 50 Xtream links; several plain-HTTP MP4 links on raw IPs probed as seekable (`Content-Range` 3.3–4.3 GB for Inception/Fight Club). Series lookups timed out and the links are unencrypted, rotating direct IPs, so it was not registered. |
+| Muvibox (NoTorrent) | Returned one proxied MP4 through `proxy.znzcloud.my.id`; its range response was `video/mp4` but only 824,720 bytes, identical for both Inception and the Breaking Bad episode. Treated as a placeholder/sample, not registered. |
+| NightKnight Cinema | Results were official trailers, not full films or episodes. Not registered. |
+| HdHub | Returned HubDrive file pages and direct MKV/R2 links (large remuxes); no verified HLS/MP4 playback path. Not registered. |
+| Pipe | Returned many torrent-style MKV results (infoHash, no direct HTTP URL). Not registered. |
+| Supreme | Returned torrent infoHash results (Meteor provider) for movies and series, not direct HTTP media. Not registered. |
+| Spanish Streams | Returned torrent infoHash results with Spanish/Latino audio labels. Not registered. |
+| King Cine | Returned Brazilian Portuguese embed-player and R2 links; many hosts were unknown or duplicates and no route was independently verified. Not registered. |
+| Showbox | Requires a personal FebBox cookie before returning streams. Not registered. |
+| FrostStream | Requires personal authentication. Not registered. |
+| StreamX | Returned only a configure notice (install name + salt needed); no streams without configuration. Not registered. |
+| PleiadesStream | Returned empty stream lists for both test titles. Not registered. |
+| Cotonet | Returned empty stream lists for both test titles. Not registered. |
+| Yukistreams | Manifest states it is catalog-only and does not serve streams. |
+| BestCine | Manifest requires Google account sign-in and exposes no resources by default. Not registered. |
+| LAT-ADD | Manifest requires a user account/login for a personal install link. Not registered. |
+| Veyra | Manifest is a reinstall notice requiring Discord login. Not registered. |
+| BXStream | Manifest requires account creation (`configurationRequired: true`). Not registered. |
+| Stremy | Manifest requires configuration (`configurationRequired: true`). Not registered. |
+| AI Streams v2 | Manifest is discovery/metadata/recommendations; no stream endpoint verified. Not registered. |
+| CNCverse Bridge | Manifest is a Cloudstream plugin bridge; movie and series stream queries returned HTTP 429 and no direct media was verified. Not registered. |
+| StremVerse | Manifest types are live events/replays (`types: ["tv"]`), not general movies/series. Not registered. |
+| PencariMovie | Movie and series queries timed out. Not registered. |
+| NoTorrent (`addon.notorrent2.workers.dev`) | TMDB-ID movie/series requests returned empty streams; IMDb-ID requests returned data but its direct URLs returned HTTP 403 on range probes. Not registered. |
+| Flix-Streams | Manifest supports streams, but IMDb/TMDB test requests returned HTTP 400. Not registered. |
+| Pengu | Manifest loaded, but movie/series requests returned empty streams. Not registered. |

@@ -7,9 +7,11 @@ import {
 } from "../worker/crypto";
 import type { Env } from "../worker/env";
 import {
+  enabledProviders,
   parseQualityNumber,
   qualityFromUrl,
   qualityLabel,
+  resolveProvider,
 } from "../worker/providers";
 import {
   extractTsFromPng,
@@ -135,5 +137,151 @@ seg-1.jpg`;
     expect(rewritten).not.toContain("../1080/index.m3u8");
     expect(rewritten).not.toContain("seg-1.jpg\n");
     expect(rewritten).toContain("&s=");
+  });
+});
+
+describe("VixSrc", () => {
+  test("signs root-relative key URLs against the playlist origin", async () => {
+    const rewritten = await rewritePlaylist(
+      { STREAM_PROXY_SECRET: "test-secret" } as Env,
+      42,
+      '#EXT-X-KEY:METHOD=AES-128,URI="/storage/enc.key"',
+      "https://cdn.example.com/hls/720/index.m3u8",
+    );
+    const key = new URL(rewritten.split('"')[1]!, "https://app.example.com");
+    expect(key.pathname).toBe("/api/stream/42");
+    expect(key.searchParams.get("s")).toBeTruthy();
+    expect(Buffer.from(key.searchParams.get("u")!, "base64url").toString()).toBe(
+      "https://cdn.example.com/storage/enc.key",
+    );
+  });
+
+  test("selects the active TV stream and rejects missing playlist credentials", async () => {
+    const original = globalThis.fetch;
+    const calls: Request[] = [];
+    let params = "'token': 'a+b', 'expires': '1803445540',";
+    globalThis.fetch = (async (input, init) => {
+      const request = new Request(input, init);
+      calls.push(request);
+      if (request.url.includes("/api/")) return Response.json({ src: "/embed/123" });
+      return new Response(`
+        window.streams = [{"active":false,"url":"https://example.com/unused"},
+          {"active":true,"url":"https://vixsrc.to/playlist/123?cf=1"}];
+        window.masterPlaylist = { params: { ${params} }, }
+      `);
+    }) as typeof fetch;
+    try {
+      const ep = { season: 1, episode: 2 };
+      const referer = "https://vixsrc.to/tv/1396/1/2";
+      const [candidate] = await resolveProvider("vixsrc", 1396, ep);
+      expect(calls.map((r) => r.url)).toEqual([
+        "https://vixsrc.to/api/tv/1396/1/2",
+        "https://vixsrc.to/embed/123",
+      ]);
+      expect(calls[1]!.headers.get("Referer")).toBe(referer);
+      expect(candidate).toMatchObject({
+        source: "vixsrc",
+        headers: { Referer: referer },
+        formatHint: "hls",
+        url: "https://vixsrc.to/playlist/123?cf=1&token=a%2Bb&expires=1803445540&lang=en",
+      });
+      params = "";
+      expect(await resolveProvider("vixsrc", 550, null)).toEqual([]);
+      expect(calls[2]!.url).toBe("https://vixsrc.to/api/movie/550");
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
+
+describe("VidSrc.buzz", () => {
+  test("prefers English HLS and rejects external URLs and mislabeled files", async () => {
+    const original = globalThis.fetch;
+    const calls: Request[] = [];
+    const config = { t: "a+b", ssr: { servers: [
+      { ref: "other" }, { ref: "en", lang: "English" },
+    ] } };
+    let play = { url: "/_stream?id=123", type: "hls" };
+    globalThis.fetch = (async (input, init) => {
+      const req = new Request(input, init);
+      calls.push(req);
+      return req.url.includes("/embed/")
+        ? new Response(`<script>var Q = ${JSON.stringify(config)};</script>`)
+        : Response.json(play);
+    }) as typeof fetch;
+    try {
+      const [stream] = await resolveProvider("vidsrcbuzz", 550, null);
+      expect(calls[0]!.url).toBe("https://vidsrc.buzz/embed/movie/550?b=2embed");
+      expect(calls[1]!.url).toBe("https://vidsrc.buzz/pl/api.php?a=play&ref=en&t=a%2Bb");
+      expect(stream?.url).toBe("https://vidsrc.buzz/_stream?id=123");
+      expect(stream?.headers.Referer).toBe("https://vidsrc.buzz/");
+      expect(stream?.formatHint).toBe("hls");
+      play.url = "//external.example/_stream?id=123";
+      expect(await resolveProvider("vidsrcbuzz", 550, null)).toEqual([]);
+      play = { url: "/episode.mkv", type: "mp4" };
+      expect(await resolveProvider("vidsrcbuzz", 1396, { season: 1, episode: 1 })).toEqual([]);
+      expect(calls[4]!.url).toBe("https://vidsrc.buzz/embed/tv/1396/1/1?b=2embed");
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+});
+
+describe("optional browser providers", () => {
+  const config = { BROWSER_RESOLVER_URL: "https://resolver.test/", BROWSER_TOKEN: "secret" };
+  for (const [id, playlist, origin, wrongPath] of [
+    ["vidcore", "https://moon.goldenkite.top/vd/abc/master.m3u8?s=signed", "https://vidcore.to",
+      "https://example.org/vd/abc/master.m3u8"],
+    ["vidnest", "https://ss-cf.ehgfdas.workers.dev/hls/abc/master.m3u8?s=signed", "https://vidnest.fun",
+      "https://example.org/hls/abc/master.m3u8"],
+    ["viduki", "https://cdn2.ngcloud.app/movie/abc/bigtits.m3u8", "https://www.viduki.net",
+      "https://cdn2.ngcloud.app/movie/abc/master.m3u8"],
+  ] as const) {
+    test(id + " requires configuration and limits returned URLs", async () => {
+      expect(enabledProviders({})).not.toContain(id);
+      expect(enabledProviders(config)).toContain(id);
+      expect(await resolveProvider(id, 550, null)).toEqual([]);
+      const original = globalThis.fetch;
+      let body = playlist;
+      const paths: string[] = [];
+      globalThis.fetch = (async (url, options) => {
+        paths.push(String(url));
+        expect(options.redirect).toBe("error");
+        expect(new Headers(options.headers).get("Authorization")).toBe("Bearer secret");
+        return new Response(body);
+      }) as typeof fetch;
+      try {
+        const [candidate] = await resolveProvider(id, 1396, { season: 1, episode: 1 }, config);
+        expect(candidate?.url).toBe(playlist);
+        expect(candidate?.formatHint).toBe("hls");
+        expect(candidate?.headers).toEqual({ Origin: origin, Referer: origin + "/" });
+        body = wrongPath;
+        expect(await resolveProvider(id, 550, null, config)).toEqual([]);
+        expect(paths).toEqual([
+          config.BROWSER_RESOLVER_URL + id + "/tv/1396/1/1",
+          config.BROWSER_RESOLVER_URL + id + "/movie/550",
+        ]);
+      } finally {
+        globalThis.fetch = original;
+      }
+    });
+  }
+
+  test("viduki accepts the browser-measured height and rejects malformed JSON", async () => {
+    const original = globalThis.fetch;
+    let body = JSON.stringify({
+      url: "https://cdn2.ngcloud.app/tv/abc/bigtits.m3u8",
+      height: 480,
+    });
+    globalThis.fetch = (async () => new Response(body)) as typeof fetch;
+    try {
+      const [candidate] = await resolveProvider("viduki", 1396, { season: 1, episode: 1 }, config);
+      expect(candidate?.url).toBe("https://cdn2.ngcloud.app/tv/abc/bigtits.m3u8");
+      expect(candidate?.hintQuality).toBe(480);
+      body = JSON.stringify({ height: 480 });
+      expect(await resolveProvider("viduki", 1396, { season: 1, episode: 1 }, config)).toEqual([]);
+    } finally {
+      globalThis.fetch = original;
+    }
   });
 });

@@ -18,7 +18,9 @@ import type { Env } from "./env";
 import { absoluteUrl, fetchWithTimeout, type HeaderMap } from "./http";
 import { resolveListCandidates } from "./lists";
 import {
-  ALL_PROVIDERS,
+  enabledProviders,
+  formatFromUrl,
+  providersForTitle,
   parseQualityNumber,
   PROVIDER_NAMES,
   qualityFromUrl,
@@ -79,12 +81,7 @@ export function mediaKey(mediaType: MediaType, tmdb: number, ep?: Episode | null
 }
 
 function guessFormat(candidate: Candidate): StreamFormat {
-  if (candidate.formatHint) return candidate.formatHint;
-  const lower = candidate.url.toLowerCase().split("?")[0] ?? "";
-  if (lower.endsWith(".m3u8") || lower.endsWith(".m3u")) return "hls";
-  if (lower.endsWith(".mkv")) return "mkv";
-  if (lower.endsWith(".mp4") || lower.endsWith(".m4v") || lower.endsWith(".webm")) return "mp4";
-  return "file";
+  return candidate.formatHint ?? formatFromUrl(candidate.url);
 }
 
 export function parsePlaylistInfo(
@@ -163,6 +160,26 @@ export async function probeCandidate(
     if (!/^\s*#EXTM3U/.test(text)) throw new Error("not an HLS playlist");
     const finalUrl = res.url || candidate.url;
     const info = parsePlaylistInfo(text, finalUrl, candidate.label, candidate.hintQuality ?? 0);
+    // Vidsonic can return a different film with a similar name. Check the
+    // first rendition because its master carries no duration.
+    if (candidate.source === "masoko" && new URL(finalUrl).hostname === "fr-cdn-0-vs.zfs-bucket.online") {
+      if (!runtimeMinutes) throw new Error("cannot verify runtime");
+      if (info.duration === null) {
+        const variant = text.split(/\r?\n/).map(s => s.trim()).find(s => s && !s.startsWith("#"));
+        if (!variant) throw new Error("missing video rendition");
+        const url = new URL(variant, finalUrl);
+        if (url.origin !== new URL(finalUrl).origin) throw new Error("unexpected video host");
+        const media = await fetchWithTimeout(url.href, { headers: candidate.headers, timeoutMs: 4_000, redirect: "error" });
+        if (!media.ok) {
+          await media.body?.cancel();
+          throw new Error("rendition HTTP " + media.status);
+        }
+        info.duration = parsePlaylistInfo(await media.text(), url.href, "").duration;
+      }
+      if (!info.duration || Math.abs(info.duration / (runtimeMinutes * 60) - 1) > 0.05) {
+        throw new Error("rendition duration does not match title");
+      }
+    }
     if (isPreview(info.duration, runtimeMinutes ?? null)) {
       throw new Error(`only ${Math.round((info.duration ?? 0) / 60)} min long (a preview?)`);
     }
@@ -183,8 +200,11 @@ export async function probeCandidate(
     };
   }
 
+  // Some add-on mirrors omit Content-Type or serve HTML and JSON errors at
+  // video URLs. Require a seekable MP4 with an actual file type box.
+  const verifyMp4 = formatHint === "mp4" && (candidate.source === "kydra" || candidate.source === "fenixflix");
   const res = await fetchWithTimeout(candidate.url, {
-    headers: { ...candidate.headers, Range: "bytes=0-0" },
+    headers: { ...candidate.headers, Range: verifyMp4 ? "bytes=0-11" : "bytes=0-0" },
     timeoutMs: 8_000,
   });
   if (!res.ok) {
@@ -195,6 +215,14 @@ export async function probeCandidate(
   if (contentType.toLowerCase().includes("text/html")) {
     await res.body?.cancel();
     throw new Error("returned an HTML page");
+  }
+  if (verifyMp4) {
+    if (res.status !== 206 || !/^bytes 0-11\/\d+$/.test(res.headers.get("content-range") ?? "")) {
+      await res.body?.cancel();
+      throw new Error("MP4 range unavailable");
+    }
+    const prefix = await res.arrayBuffer();
+    if (new TextDecoder().decode(prefix.slice(4, 8)) !== "ftyp") throw new Error("not an MP4");
   }
   // Some providers hide an HLS playlist behind an extension-less URL (for
   // example Braflix's /v/<id>/stream), detected only by its content type.
@@ -227,7 +255,7 @@ export async function probeCandidate(
   const contentLength = Number(res.headers.get("content-length") ?? 0);
   const size = rangeMatch ? Number(rangeMatch[1]) : contentLength > 0 ? contentLength : null;
   const finalUrl = res.url || candidate.url;
-  await res.body?.cancel();
+  if (!res.bodyUsed) await res.body?.cancel();
   const quality = Math.max(
     candidate.hintQuality ?? 0,
     parseQualityNumber(candidate.label),
@@ -237,7 +265,8 @@ export async function probeCandidate(
   if (format === "file") {
     const ct = contentType.toLowerCase();
     if (ct.includes("matroska")) format = "mkv";
-    else if (ct.includes("mp4") || ct.includes("webm")) format = "mp4";
+    else if (ct.includes("webm")) format = "webm";
+    else if (ct.includes("mp4")) format = "mp4";
   }
   return {
     ...candidate,
@@ -305,11 +334,12 @@ async function collectAllCandidates(
     fn: () => Promise<Candidate[]>,
   ): Promise<void> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = ["vidcore", "vidnest", "viduki"].includes(source) ? 27_000 : 15_000;
     try {
       const found = await Promise.race([
         fn(),
         new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error("timed out")), 15_000);
+          timer = setTimeout(() => reject(new Error("timed out")), limit);
         }),
       ]);
       if (!found.length) errors.push({ source, message: "nothing offered" });
@@ -325,9 +355,9 @@ async function collectAllCandidates(
   };
 
   const tasks: Promise<void>[] = [];
-  for (const provider of ALL_PROVIDERS) {
+  for (const provider of providersForTitle(env, tmdb, ep)) {
     tasks.push(
-      collect(provider, () => resolveProvider(provider, tmdb, ep)),
+      collect(provider, () => resolveProvider(provider, tmdb, ep, env)),
     );
   }
   if (title) {
@@ -761,6 +791,7 @@ export function parseProbePayload(body: unknown): ProbePayload {
     const formatHint =
       item.formatHint === "hls" ||
       item.formatHint === "mp4" ||
+      item.formatHint === "webm" ||
       item.formatHint === "mkv" ||
       item.formatHint === "file"
         ? item.formatHint
@@ -1425,6 +1456,7 @@ export async function handleStreamProxy(
   const looksLikePlaylist =
     lowerPath.endsWith(".m3u8") ||
     lowerPath.endsWith(".m3u") ||
+    (row.source === "plavio" && lowerPath.endsWith("/playlist.jpg")) ||
     contentTypeLower.includes("mpegurl");
   const isPlaylist =
     row.format === "hls"
@@ -1458,7 +1490,11 @@ export async function handleStreamProxy(
   // either raw or wrapped in a PNG polyglot. Extract the TS bytes for browsers.
   if (row.format === "hls" && upstream.ok && contentType.toLowerCase().startsWith("image/")) {
     const buffer = await upstream.arrayBuffer();
-    const ts = extractTsFromPng(buffer);
+    // Nebula also uses image suffixes for fMP4 fragments. Keep MP4 boxes
+    // intact even if their payload happens to contain TS sync bytes.
+    const box = new TextDecoder().decode(buffer.slice(4, 8));
+    const mp4 = box === "styp" || box === "moof" || box === "ftyp";
+    const ts = mp4 ? null : extractTsFromPng(buffer);
     if (ts) {
       const body = ts.buffer.slice(ts.byteOffset, ts.byteOffset + ts.byteLength) as ArrayBuffer;
       return new Response(method === "HEAD" ? null : body, {
@@ -1474,7 +1510,7 @@ export async function handleStreamProxy(
     return new Response(method === "HEAD" ? null : buffer, {
       status: upstream.status,
       headers: {
-        "Content-Type": "video/mp2t",
+        "Content-Type": mp4 ? "video/mp4" : "video/mp2t",
         "Content-Length": String(buffer.byteLength),
         "Cache-Control": "public, max-age=600",
         "Access-Control-Allow-Origin": "*",
@@ -1494,6 +1530,12 @@ export async function handleStreamProxy(
     const value = upstream.headers.get(name);
     if (value) responseHeaders.set(name, value);
   }
+  if (row.source === "kydra" && row.format === "mp4" && upstream.ok && !contentType) {
+    responseHeaders.set("content-type", "video/mp4");
+  }
+  if (row.source === "masoko" && row.format === "hls" && contentTypeLower.includes("javascript")) {
+    responseHeaders.set("content-type", "video/mp2t");
+  }
   if (!responseHeaders.has("cache-control")) {
     responseHeaders.set(
       "cache-control",
@@ -1508,6 +1550,6 @@ export async function handleStreamProxy(
   });
 }
 
-export async function listProviders(): Promise<{ id: string; name: string }[]> {
-  return ALL_PROVIDERS.map((id) => ({ id, name: PROVIDER_NAMES[id] }));
+export async function listProviders(env: Env): Promise<{ id: string; name: string }[]> {
+  return enabledProviders(env).map((id) => ({ id, name: PROVIDER_NAMES[id] }));
 }

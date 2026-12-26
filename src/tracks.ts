@@ -57,3 +57,17 @@ export function closest(tracks: Track[], wanted: Track | null): number {
     same[0];
   return best ? tracks.indexOf(best) : -1;
 }
+
+/** Keep dubbed add-on offers available without letting a higher advertised
+ * resolution displace the original audio. Preserve quality order within each group. */
+export function playbackOrder<T extends { source: string; label: string }>(streams: T[], wanted: Track | null): T[] {
+  const preferred = wanted && languageOf(wanted);
+  function rank(stream: T): number {
+    if (!["masoko", "fenixflix", "kydra", "plavio"].includes(stream.source)) return 0;
+    const language = stream.label.match(/ · (Portuguese|German|Turkish|Hindi|Tamil|Telugu|Kannada|English)$/)?.[1];
+    if (!language) return 0;
+    if (language === preferred) return -1;
+    return language === "English" ? 0 : 1;
+  }
+  return streams.slice().sort((a, b) => rank(a) - rank(b));
+}

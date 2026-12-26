@@ -17,7 +17,7 @@ import {
   type SubtitleSize,
 } from "./store";
 import { connectSubtitles, type Subtitles } from "./subtitles";
-import { closest, trackNames, type Track } from "./tracks";
+import { closest, playbackOrder, trackNames, type Track } from "./tracks";
 import { attrs, escapeHtml, imgUrl, plural, titleArtMarkup } from "./ui";
 
 /** The full-screen player: finds the streams of a title and plays the best one that works. */
@@ -639,7 +639,7 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
       });
       if (now !== sequence) return;
       response = found;
-      streams = found.streams;
+      streams = playbackOrder(found.streams, preferences().audio);
       if (!streams.length) {
         fail(
           "Nothing to play yet",

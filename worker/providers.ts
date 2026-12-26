@@ -1,3 +1,6 @@
+import { ADDON_NAMES, resolveAddon, type Addon } from "./addons";
+import type { Env } from "./env";
+import { filmAvailable, resolveFilm, type FilmProvider } from "./films";
 import type { MediaType, StreamFormat } from "../shared/types";
 import {
   aesGcmDecrypt,
@@ -37,15 +40,24 @@ export interface Candidate {
 }
 
 export type ProviderId =
+  | FilmProvider
+  | Addon
+  | "cinejoy"
   | "cno"
   | "mapple"
   | "punkflix"
   | "vidrock"
   | "vidrift"
   | "braflix"
-  | "cinemaos";
+  | "cinemaos"
+  | "vixsrc"
+  | "vidsrcbuzz"
+  | "vidcore"
+  | "vidnest"
+  | "viduki";
 
 export const ALL_PROVIDERS: ProviderId[] = [
+  "cinejoy",
   "cno",
   "mapple",
   "punkflix",
@@ -53,9 +65,22 @@ export const ALL_PROVIDERS: ProviderId[] = [
   "vidrift",
   "braflix",
   "cinemaos",
+  "vixsrc",
+  "vidsrcbuzz",
+  "masoko",
+  "fenixflix",
+  "kydra",
+  "plavio",
+  "commons",
+  "archive",
+  "blender",
+  "vidcore",
+  "vidnest",
+  "viduki",
 ];
 
 export const PROVIDER_NAMES: Record<ProviderId, string> = {
+  cinejoy: "CineJoy",
   cno: "Cno.to",
   mapple: "Mapple",
   punkflix: "Punkflix",
@@ -63,26 +88,124 @@ export const PROVIDER_NAMES: Record<ProviderId, string> = {
   vidrift: "Vidrift",
   braflix: "Braflix",
   cinemaos: "CinemaOS",
+  vixsrc: "VixSrc",
+  vidsrcbuzz: "VidSrc.buzz",
+  ...ADDON_NAMES,
+  commons: "Wikimedia Commons",
+  archive: "Internet Archive",
+  blender: "Blender Open Movies",
+  vidcore: "VidCore",
+  vidnest: "VidNest",
+  viduki: "Viduki",
 };
 
 export function tmdbPath(tmdb: number, ep?: Episode | null): string {
   return ep ? `tv/${tmdb}/${ep.season}/${ep.episode}` : `movie/${tmdb}`;
 }
 
-function formatFromUrl(url: string): StreamFormat {
+export function formatFromUrl(url: string): StreamFormat {
   const lower = url.toLowerCase().split("?")[0] ?? "";
   if (lower.endsWith(".m3u8") || lower.endsWith(".m3u")) return "hls";
   if (lower.endsWith(".mkv")) return "mkv";
-  if (lower.endsWith(".mp4") || lower.endsWith(".m4v") || lower.endsWith(".webm")) return "mp4";
+  if (lower.endsWith(".webm")) return "webm";
+  if (lower.endsWith(".mp4") || lower.endsWith(".m4v")) return "mp4";
   return "file";
+}
+
+type BrowserConfig = Pick<Env, "BROWSER_RESOLVER_URL" | "BROWSER_TOKEN">;
+
+const BROWSER_PROVIDERS = ["vidcore", "vidnest", "viduki"] as const;
+
+const BROWSER_SPECS: Record<(typeof BROWSER_PROVIDERS)[number], {
+  origin: string;
+  host: string;
+  path: RegExp;
+}> = {
+  vidcore: {
+    origin: "https://vidcore.to",
+    host: "moon.goldenkite.top",
+    path: /^\/vd\/[^/]+\/master\.m3u8$/,
+  },
+  vidnest: {
+    origin: "https://vidnest.fun",
+    host: "ss-cf.ehgfdas.workers.dev",
+    path: /^\/hls\/[^/]+\/master\.m3u8$/,
+  },
+  viduki: {
+    origin: "https://www.viduki.net",
+    host: "cdn2.ngcloud.app",
+    path: /^\/(?:movie|tv)\/[^/]+\/bigtits\.m3u8$/,
+  },
+};
+
+export function enabledProviders(env: BrowserConfig): ProviderId[] {
+  if (env.BROWSER_RESOLVER_URL && env.BROWSER_TOKEN) return ALL_PROVIDERS;
+  return ALL_PROVIDERS.filter(id => !(BROWSER_PROVIDERS as readonly string[]).includes(id));
+}
+
+export function providersForTitle(env: BrowserConfig, tmdb: number, ep: Episode | null): ProviderId[] {
+  return enabledProviders(env).filter(id =>
+    id === "commons" || id === "archive" || id === "blender"
+      ? !ep && filmAvailable(id, tmdb)
+      : true,
+  );
 }
 
 export async function resolveProvider(
   provider: ProviderId,
   tmdb: number,
   ep: Episode | null,
+  env: BrowserConfig = {},
 ): Promise<Candidate[]> {
   switch (provider) {
+    case "masoko":
+    case "fenixflix":
+    case "kydra":
+    case "plavio":
+      return resolveAddon(provider, tmdb, ep);
+    case "commons":
+    case "archive":
+    case "blender":
+      return ep ? [] : resolveFilm(provider, tmdb, PROVIDER_NAMES[provider]);
+    case "vidcore":
+    case "vidnest":
+    case "viduki": {
+      if (!env.BROWSER_RESOLVER_URL || !env.BROWSER_TOKEN) return [];
+      const path = provider + "/" + tmdbPath(tmdb, ep);
+      const endpoint = env.BROWSER_RESOLVER_URL.replace(/\/$/, "") + "/" + path;
+      const response = await fetchWithTimeout(endpoint, {
+        headers: { Authorization: "Bearer " + env.BROWSER_TOKEN },
+        redirect: "error",
+        timeoutMs: 24000,
+      });
+      if (!response.ok) throw new Error("Browser resolver HTTP " + response.status);
+      const text = (await response.text()).trim();
+      let urlText = text;
+      let hintQuality: number | undefined;
+      if (text.startsWith("{")) {
+        const data = parseJsonSafe(text) as { url?: unknown; height?: unknown } | null;
+        if (typeof data?.url !== "string") return [];
+        urlText = data.url;
+        if (typeof data.height === "number" && Number.isFinite(data.height) && data.height > 0) {
+          hintQuality = data.height;
+        }
+      }
+      const url = new URL(urlText);
+      const spec = BROWSER_SPECS[provider];
+      if (url.origin !== "https://" + spec.host || url.username || url.password ||
+          !spec.path.test(url.pathname)) return [];
+      return [{
+        source: provider,
+        provider: PROVIDER_NAMES[provider],
+        label: PROVIDER_NAMES[provider],
+        url: url.href,
+        headers: { Origin: spec.origin, Referer: spec.origin + "/" },
+        formatHint: "hls",
+        hintQuality,
+      }];
+    }
+    case "cinejoy":
+      return resolveCineJoy(tmdb, ep);
     case "cno":
       return resolveCno(tmdb, ep);
     case "punkflix":
@@ -95,9 +218,100 @@ export async function resolveProvider(
       return resolveBraflix(tmdb, ep);
     case "cinemaos":
       return resolveCinemaos(tmdb, ep);
+    case "vidsrcbuzz":
+      return resolveVidSrcBuzz(tmdb, ep);
+    case "vixsrc":
+      return resolveVixsrc(tmdb, ep);
     case "mapple":
       return resolveMapple(tmdb, ep);
   }
+}
+
+async function resolveVidSrcBuzz(tmdb: number, ep: Episode | null): Promise<Candidate[]> {
+  const base = "https://vidsrc.buzz";
+  const headers = { Referer: base + "/", Origin: base };
+  try {
+    const html = await getText(`${base}/embed/${tmdbPath(tmdb, ep)}?b=2embed`, {
+      Referer: "https://www.2embed.cc/",
+    });
+    const config = parseJsonSafe(html.match(/var Q\s*=\s*(\{[^\n]+\});/)?.[1] ?? "") as {
+      t?: string;
+      ssr?: { servers?: { ref?: string; lang?: string; name?: string }[] };
+    } | null;
+    const servers = config?.ssr?.servers;
+    if (!Array.isArray(servers) || typeof config?.t !== "string" || !config.t) return [];
+    const server = servers.find(s => s?.lang === "English" && s.ref) ?? servers[0];
+    if (typeof server?.ref !== "string" || !server.ref) return [];
+    const query = new URLSearchParams({ a: "play", ref: server.ref, t: config.t });
+    const play = await getJson<{ url?: string; type?: string }>(`${base}/pl/api.php?${query}`, headers);
+    if (!play.url || play.type !== "hls") return [];
+    const url = new URL(play.url, base);
+    if (url.origin !== base || url.pathname !== "/_stream" || !url.searchParams.get("id")) return [];
+    return [{
+      source: "vidsrcbuzz",
+      provider: PROVIDER_NAMES.vidsrcbuzz,
+      label: server.name || PROVIDER_NAMES.vidsrcbuzz,
+      url: url.href,
+      headers,
+      formatHint: "hls",
+    }];
+  } catch {
+    return [];
+  }
+}
+
+async function resolveVixsrc(tmdb: number, ep: Episode | null): Promise<Candidate[]> {
+  const base = "https://vixsrc.to";
+  const path = tmdbPath(tmdb, ep);
+  const headers = { Referer: `${base}/${path}` };
+  try {
+    const { src } = await getJson<{ src?: string }>(`${base}/api/${path}`);
+    if (typeof src !== "string" || !src.startsWith("/")) return [];
+    const embed = new URL(src, base);
+    if (embed.origin !== base) return [];
+    const html = await getText(embed.href, headers);
+    const streams = parseJsonSafe(html.match(/window\.streams\s*=\s*(\[[\s\S]*?\])/)?.[1] ?? "");
+    if (!Array.isArray(streams)) return [];
+    const active = streams.find((stream) => stream?.active === true);
+    // masterPlaylist is a JavaScript object literal with single quotes and trailing commas.
+    const params = html.match(/window\.masterPlaylist\s*=\s*\{[^}]*?params["']?\s*:\s*\{([^}]*)\}/)?.[1];
+    const token = params?.match(/\btoken["']?\s*:\s*["']([^"']+)["']/)?.[1];
+    const expires = params?.match(/\bexpires["']?\s*:\s*["']?(\d+)/)?.[1];
+    if (typeof active?.url !== "string" || !token || !expires) return [];
+
+    const url = new URL(active.url);
+    if (url.protocol !== "https:") return [];
+    url.searchParams.set("token", token);
+    url.searchParams.set("expires", expires);
+    url.searchParams.set("lang", "en");
+    return [{
+      source: "vixsrc",
+      provider: PROVIDER_NAMES.vixsrc,
+      label: active.name || "VixSrc",
+      url: url.href,
+      headers,
+      formatHint: "hls",
+    }];
+  } catch {
+    return [];
+  }
+}
+
+async function resolveCineJoy(tmdb: number, ep: Episode | null): Promise<Candidate[]> {
+  // Solara addresses a series by its IMDb ID, then season and episode.
+  const type = ep ? "tv" : "movie";
+  const meta = await getJson<{ id: number; type: string; imdbId?: string }>(
+    `https://cno.to/api/${type}/${tmdb}`, {}, { retries: 1, timeoutMs: 4_000 },
+  );
+  if (meta?.id !== tmdb || meta.type !== type || typeof meta.imdbId !== "string" ||
+      !/^tt\d+$/.test(meta.imdbId)) return [];
+  const suffix = ep ? `/${ep.season}/${ep.episode}` : "";
+  return [{
+    source: "cinejoy", provider: PROVIDER_NAMES.cinejoy, label: "Solara",
+    url: `https://vedge.cursed.st/${type}/${meta.imdbId}${suffix}/master.m3u8`,
+    headers: { Origin: "https://cinejoy.pk", Referer: "https://cinejoy.pk/" },
+    formatHint: "hls",
+  }];
 }
 
 function resolveCno(tmdb: number, ep: Episode | null): Promise<Candidate[]> {

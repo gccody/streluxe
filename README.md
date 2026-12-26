@@ -47,8 +47,14 @@ through the Worker so the browser can play HLS and direct video with the require
   filename/label quality is parsed; streams are sorted 4K → 1440p → 1080p → 720p → SD, with 4K
   badges highlighted in the player and source list.
 - **All source types**:
-  - 7 built-in embed providers: `cno`, `mapple`, `punkflix`, `vidrock`, `vidrift`, `braflix`,
-    `cinemaos`
+  - 9 built-in embed providers: `cno`, `mapple`, `punkflix`, `vidrock`, `vidrift`, `braflix`,
+    `cinemaos`, `vixsrc`, `vidsrcbuzz`
+  - 5 third-party add-on/direct providers documented under [additional third-party sources](docs/stream-sources.md#additional-third-party-sources):
+    `masoko` (WebStreamr Masoko: AllMovieLand, FilmiZip/AbStream, RapidVid Turkish, Vidara/Vidsonic German),
+    `fenixflix` (Portuguese dubbed/subtitled movies and episodes), `kydra` (Kratos MP4, Poseidon/Atena HLS),
+    `plavio` (MultiMovies, CineJoy · Nebula, MoviesBazar) and `cinejoy` (Solara direct by IMDb ID)
+  - 3 indexed film providers, `commons`, `archive` and `blender`, queried only for matching TMDB movie IDs
+  - 3 optional [browser providers](docs/stream-sources.md#optional-browser-providers) available with a separate Chromium resolver, `vidcore`, `vidnest` and `viduki`
   - Site backends: Ployan (`fmoviess`, `soap2dayhd`, `123moviesfree`, `yesmovies`) and `goojara`
   - Configurable list sources: `index` (directory listings), `m3u`, `static` and `html`
 - **Signed stream proxy** — playlists are rewritten through `/api/stream/:id` with signed URLs, so
@@ -75,7 +81,7 @@ through the Worker so the browser can play HLS and direct video with the require
 | Serverless platform | Cloudflare Workers + Static Assets + D1 + Cache API |
 | Frontend | TypeScript + hand-written CSS + hls.js |
 | Metadata | TMDB API v3/v4 (optional; demo fallback built in) |
-| Stream sources | 7 embed providers + Ployan/Goojara + index/M3U/static/HTML lists |
+| Stream sources | 17 default providers + 3 optional browser providers + Ployan/Goojara + index/M3U/static/HTML lists |
 | Local dev tooling | Wrangler |
 
 ## Quick start
@@ -139,7 +145,9 @@ worker/
   index.ts      Worker fetch handler: API routes, caching, TMDB, sources admin, stream proxy
   tmdb.ts       TMDB client + normalization for summaries, lists and details
   demo.ts       Built-in demo catalog used when no TMDB key is configured
-  providers.ts  7 embed providers (cno, mapple, punkflix, vidrock, vidrift, braflix, cinemaos)
+  providers.ts  Provider registry, embed resolvers, WebStreamr Masoko and optional browser providers
+  films.ts      Wikimedia Commons, Internet Archive and Blender Open Movies
+  films.json    TMDB to full-film mappings from Wikidata (refresh with bun scripts/index-films.ts)
   sites.ts      Ployan network (fmoviess/soap2dayhd/123moviesfree/yesmovies) and Goojara backends
   lists.ts      Configurable list sources: index crawler, M3U, static, HTML (linkedom)
   streams.ts    Resolution orchestration, probing/quality detection, D1 storage, HLS rewriting/proxy

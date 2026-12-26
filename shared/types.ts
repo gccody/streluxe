@@ -79,7 +79,7 @@ export interface TitleDetail extends TitleSummary {
   notice?: string;
 }
 
-export type StreamFormat = "hls" | "mp4" | "mkv" | "file";
+export type StreamFormat = "hls" | "mp4" | "webm" | "mkv" | "file";
 
 export interface WatchStream {
   id: number;
