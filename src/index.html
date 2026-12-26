@@ -2,37 +2,52 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#000000" />
+    <meta name="color-scheme" content="dark" />
+    <title>Streluxe: Movies &amp; TV Shows</title>
     <meta
       name="description"
-      content="Streluxe — a fast, serverless movie and TV catalog with a Netflix-style interface, powered by Cloudflare Workers."
+      content="Movies and TV shows worth staying in for: what’s trending this week, what’s new, and where to watch it."
     />
-    <title>Streluxe — Movies &amp; TV Shows</title>
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Streluxe" />
+    <meta property="og:title" content="Streluxe: Movies &amp; TV Shows" />
+    <meta
+      property="og:description"
+      content="What’s trending this week, what’s new, and where to watch it."
+    />
     <link rel="icon" type="image/svg+xml" href="/assets/icon.svg" />
+    <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="preconnect" href="https://image.tmdb.org" />
     <link rel="preload" href="/assets/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="stylesheet" href="/styles.css" />
-    <script type="module" src="/app.js"></script>
+    <link rel="preload" href="/api/home" as="fetch" crossorigin="anonymous" />
+    <!-- build: stylesheet and scripts -->
   </head>
   <body>
+    <div id="ambient" aria-hidden="true"></div>
     <div id="app">
+      <a class="skip-link" href="#content">Skip to content</a>
       <header id="site-header" class="site-header">
         <div class="header-inner">
           <a class="brand" href="/" aria-label="Streluxe home">STRELUXE</a>
-          <nav class="main-nav" aria-label="Primary navigation">
+          <nav class="main-nav" aria-label="Main">
             <a href="/" data-route="home">
-              <svg class="nav-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12 3 3 10.5V21h6.5v-6h5v6H21V10.5z" /></svg>
-              Home</a>
+              <svg class="nav-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M12 3 3 10.5V21h6.5v-6h5v6H21V10.5z" /></svg>
+              <span class="nav-label" data-label="Home">Home</span></a>
             <a href="/movies" data-route="movies">
               <svg class="nav-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zm1 2v2h2V6zm0 5v2h2v-2zm0 5v2h2v-2zM17 6v2h2V6zm0 5v2h2v-2zm0 5v2h2v-2zM9 6v5h6V6zm0 7v5h6v-5z" /></svg>
-              Movies</a>
+              <span class="nav-label" data-label="Movies">Movies</span></a>
             <a href="/tv" data-route="tv">
               <svg class="nav-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M3 5h18a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-6v2H9v-2H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm1 2v9h16V7z" /></svg>
-              TV Shows</a>
+              <span class="nav-label" data-label="TV Shows">TV<span class="nav-rest"> Shows</span></span></a>
+            <a href="/new" data-route="new">
+              <svg class="nav-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M13.5.7s.7 2.6.7 4.8c0 2-1.3 3.7-3.4 3.7-2 0-3.6-1.7-3.6-3.7v-.4A13.6 13.6 0 0 0 4 14a8 8 0 1 0 16 0c0-5.4-2.6-10.2-6.5-13.3zM11.7 19a3.2 3.2 0 0 1-3.2-3.1c0-1.7 1-2.8 2.8-3.2 1.8-.3 3.6-1.2 4.6-2.5.4 1.3.6 2.6.6 4a4.8 4.8 0 0 1-4.8 4.8z" /></svg>
+              <span class="nav-label" data-label="New &amp; Popular">New<span class="nav-rest"> &amp; Popular</span></span></a>
             <a href="/my-list" data-route="my-list">
-              <svg class="nav-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z" /></svg>
-              My List <span id="list-count" class="nav-count" hidden></span></a>
+              <svg class="nav-icon" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z" /></svg>
+              <span class="nav-label" data-label="My List">My List</span></a>
           </nav>
           <div class="header-actions">
             <form id="search-form" class="search-form" role="search" aria-label="Search titles">
@@ -40,14 +55,16 @@
                 id="search-toggle"
                 class="icon-btn"
                 type="button"
+                title="Search"
                 aria-label="Search"
                 aria-expanded="false"
                 aria-controls="search-input"
               >
-                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
                   <path
                     fill="currentColor"
-                    d="M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 13 15.2l.3.3v.8l5 5 1.5-1.5-5-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"
+                    fill-rule="evenodd"
+                    d="M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 13 15.2l.3.3v.8l5 5 1.5-1.5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z"
                   />
                 </svg>
               </button>
@@ -55,38 +72,57 @@
                 id="search-input"
                 type="search"
                 name="q"
-                placeholder="Titles, genres, keywords"
+                placeholder="Titles or genres"
                 autocomplete="off"
+                autocapitalize="off"
                 spellcheck="false"
-                aria-label="Search titles, genres, keywords"
+                enterkeyhint="search"
+                aria-label="Search titles or genres"
               />
             </form>
+            <button
+              id="profile-button"
+              class="profile-btn"
+              type="button"
+              popovertarget="profile-menu"
+              aria-label="Profile"
+            ></button>
           </div>
         </div>
+        <div id="profile-menu" class="menu" popover></div>
       </header>
 
       <main id="main">
-        <section id="hero" class="hero" aria-label="Featured titles"></section>
-        <div id="content" class="content"></div>
+        <div id="subhead" class="subhead" hidden></div>
+        <section id="hero" class="hero" aria-label="Featured titles" hidden></section>
+        <div id="content" class="content" tabindex="-1"></div>
+        <noscript>
+          <div class="missing">
+            <h1>Lights out</h1>
+            <p>Streluxe needs JavaScript to show its catalog. Turn it on, then reload the page.</p>
+          </div>
+        </noscript>
       </main>
 
       <footer class="site-footer">
-        <div class="footer-inner">
-          <a class="brand brand--footer" href="/">STRELUXE</a>
-          <p>
-            A serverless catalog built with TypeScript, Bun and Cloudflare Workers. Metadata and
-            watch-provider availability courtesy of TMDB. Streaming availability data is provided
-            by JustWatch.
-          </p>
-          <p class="footer-note">
-            Stream availability depends on the configured sources and varies by region.
-          </p>
-        </div>
+        <nav aria-label="Footer">
+          <a href="/">Home</a>
+          <a href="/movies">Movies</a>
+          <a href="/tv">TV Shows</a>
+          <a href="/new">New &amp; Popular</a>
+          <a href="/my-list">My List</a>
+          <a href="/settings">Settings</a>
+        </nav>
+        <p>
+          Titles, artwork and ratings come from TMDB, and where-to-watch information from JustWatch.
+          This product uses the TMDB API but is not endorsed or certified by TMDB.
+        </p>
+        <p>Stream availability depends on the configured sources and varies by region.</p>
       </footer>
-
-      <div id="player-root"></div>
-      <div id="modal-root"></div>
-      <div id="toast" class="toast" role="status" aria-live="polite"></div>
     </div>
+
+    <div id="dialog-root"></div>
+    <div id="player-root"></div>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
   </body>
 </html>

@@ -4,14 +4,43 @@ import type {
   MediaType,
   SearchResponse,
   TitleDetail,
-  TitleSummary,
   WatchResponse,
 } from "../shared/types";
+import { titleKey } from "./store";
 
-const LIST_KEY = "streluxe:my-list";
+export class RequestError extends Error {
+  constructor(
+    message: string,
+    /** HTTP status, or 0 when the server couldn't be reached at all. */
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+export function isAbort(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
+}
+
+/** What went wrong, for the person looking at the page. */
+export function explain(error: unknown): string {
+  if (!navigator.onLine) return "You’re offline. Check your connection, then try again.";
+  if (error instanceof RequestError) {
+    if (error.status === 0) return "Streluxe couldn’t be reached. Check your connection, then try again.";
+    if (error.status === 404) return "It may have been removed, or the link is wrong.";
+    if (error.status === 429) return "Too many requests at once. Wait a moment, then try again.";
+  }
+  return "The catalog didn’t answer as expected. Try again in a moment.";
+}
 
 async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const res = await fetch(url, { signal, headers: { Accept: "application/json" } });
+  let res: Response;
+  try {
+    res = await fetch(url, { signal, headers: { Accept: "application/json" } });
+  } catch (error) {
+    if (isAbort(error)) throw error;
+    throw new RequestError(error instanceof Error ? error.message : String(error), 0);
+  }
   if (!res.ok) {
     let message = `Request failed (${res.status})`;
     try {
@@ -20,7 +49,7 @@ async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
     } catch {
       // Ignore parse errors and keep the generic message.
     }
-    throw new Error(message);
+    throw new RequestError(message, res.status);
   }
   return (await res.json()) as T;
 }
@@ -33,12 +62,34 @@ export function fetchSearch(query: string, signal?: AbortSignal): Promise<Search
   return getJson<SearchResponse>(`/api/search?q=${encodeURIComponent(query)}`, signal);
 }
 
-export function fetchTitle(
-  mediaType: MediaType,
-  id: number,
-  signal?: AbortSignal,
-): Promise<TitleDetail> {
-  return getJson<TitleDetail>(`/api/title/${mediaType}/${id}`, signal);
+/**
+ * Title details are asked for early (a resting mouse, the slide coming up) and
+ * then again when they are needed, so they are kept for the rest of the visit.
+ */
+const loaded = new Map<string, TitleDetail>();
+const loading = new Map<string, Promise<TitleDetail>>();
+
+export function fetchTitle(mediaType: MediaType, id: number): Promise<TitleDetail> {
+  const key = titleKey(mediaType, id);
+  const known = loaded.get(key);
+  if (known) return Promise.resolve(known);
+  const pending = loading.get(key);
+  if (pending) return pending;
+  const request = getJson<TitleDetail>(`/api/title/${mediaType}/${id}`)
+    .then((detail) => {
+      // List endpoints say "Sci-Fi"; keep one name for it everywhere.
+      detail.genres = detail.genres.map((genre) => (genre === "Science Fiction" ? "Sci-Fi" : genre));
+      loaded.set(key, detail);
+      return detail;
+    })
+    .finally(() => loading.delete(key));
+  loading.set(key, request);
+  return request;
+}
+
+/** Details we already have, without waiting. */
+export function loadedTitle(mediaType: MediaType, id: number): TitleDetail | null {
+  return loaded.get(titleKey(mediaType, id)) ?? null;
 }
 
 export interface WatchOptions {
@@ -72,64 +123,4 @@ export function fetchWatch(
     `/api/watch/${mediaType}/${id}${query ? `?${query}` : ""}`,
     options.signal,
   );
-}
-
-export function readList(): TitleSummary[] {
-  try {
-    const raw = localStorage.getItem(LIST_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (item): item is TitleSummary =>
-        typeof item === "object" &&
-        item !== null &&
-        typeof (item as TitleSummary).id === "number" &&
-        typeof (item as TitleSummary).title === "string" &&
-        ((item as TitleSummary).mediaType === "movie" || (item as TitleSummary).mediaType === "tv"),
-    );
-  } catch {
-    return [];
-  }
-}
-
-export function writeList(items: TitleSummary[]): void {
-  try {
-    localStorage.setItem(LIST_KEY, JSON.stringify(items));
-  } catch {
-    // Private mode or storage full: the list still works for this page view.
-  }
-}
-
-export function listKey(mediaType: MediaType, id: number): string {
-  return `${mediaType}:${id}`;
-}
-
-export function inList(mediaType: MediaType, id: number): boolean {
-  return readList().some((item) => item.mediaType === mediaType && item.id === id);
-}
-
-export function toggleList(item: TitleSummary): boolean {
-  const key = listKey(item.mediaType, item.id);
-  const list = readList();
-  const exists = list.some((entry) => listKey(entry.mediaType, entry.id) === key);
-  const next = exists
-    ? list.filter((entry) => listKey(entry.mediaType, entry.id) !== key)
-    : [summaryOf(item), ...list];
-  writeList(next);
-  return !exists;
-}
-
-export function summaryOf(item: TitleSummary): TitleSummary {
-  return {
-    id: item.id,
-    mediaType: item.mediaType,
-    title: item.title,
-    overview: item.overview,
-    posterPath: item.posterPath,
-    backdropPath: item.backdropPath,
-    year: item.year,
-    voteAverage: item.voteAverage,
-    genres: item.genres ?? [],
-  };
 }

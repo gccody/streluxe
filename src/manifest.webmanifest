@@ -1,0 +1,22 @@
+{
+  "name": "Streluxe",
+  "short_name": "Streluxe",
+  "description": "Movies and TV shows: what's trending, what's new, and where to watch it.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "categories": ["entertainment"],
+  "icons": [
+    { "src": "/assets/icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "/assets/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/assets/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/assets/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Search", "url": "/search" },
+    { "name": "My List", "url": "/my-list" },
+    { "name": "New & Popular", "url": "/new" }
+  ]
+}

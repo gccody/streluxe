@@ -7,8 +7,8 @@
 A fast, Netflix-style movie and TV catalog written in **TypeScript** and built on
 **Cloudflare serverless**: a single Cloudflare Worker serves a small API, the site's static
 frontend (Cloudflare Workers Static Assets), a D1-backed stream metadata store and a signed
-stream proxy. The frontend is bundled with **Bun** into one JavaScript file with no UI
-framework.
+stream proxy. The frontend is bundled with **Bun** and uses no UI framework; the player and
+hls.js are only loaded when someone is about to press Play.
 
 Streluxe uses TMDB for catalog metadata when a free API key is configured (and falls back to a
 curated demo catalog otherwise). When you press **Play**, the Worker resolves streams from the
@@ -18,13 +18,24 @@ through the Worker so the browser can play HLS and direct video with the require
 
 ## Features
 
-- **Netflix-style browsing** — full-bleed hero with title logos and a thumbnail picker, poster and
-  landscape rows with arrow controls, cards that expand into a preview on hover, and a ranked
-  "Trending Now" Top 10 row.
-- **Lit by the artwork** — the page and the detail modal take their background glow from the
-  strongest colour in the title on screen.
-- **Detail modal** — backdrop, metadata, genres, tagline, overview, cast, TV seasons, trailer link
-  and "Where to watch" provider chips for the visitor's region.
+- **Netflix-style browsing** — full-bleed hero with title logos, a thumbnail picker and a slideshow
+  that can be paused, poster and landscape rows with arrow controls, cards that expand into a
+  preview on hover, a ranked "Trending Now" Top 10 row, a New & Popular feed, and a page of its own
+  for every row and genre.
+- **Lit by the artwork** — the page and the title dialog take their background glow from the
+  strongest colour in the title on screen, and a card's artwork travels into the dialog and the
+  player (View Transitions, where the browser has them).
+- **Title dialog** — backdrop, metadata, genres, tagline, overview, cast, trailer, ratings, an
+  episode board with your progress, "More like this" and "Where to watch" providers for the
+  visitor's region. Every title and episode has its own address, so it can be shared, opened in a
+  new tab and closed with the Back button.
+- **Personal without accounts** — Continue Watching, My List, thumbs up and down, match percentages,
+  "Top Picks for You" and "Because you watched…" rows, recent searches and up to five profiles. All
+  of it stays in the visitor's browser (`localStorage`).
+- **A full player** — picks up where you left off, counts down to the next episode, asks "Still
+  watching?", and has panels for episodes, audio and subtitles, speed, quality and sources, picture
+  in picture, media keys, touch gestures and keyboard shortcuts (press `?` for the list). Languages
+  chosen once carry over to every title that has them.
 - **Real playback from all configured sources** — cataloged list items in D1 play immediately
   without waiting for a probe; provider and probed streams are refreshed in the background for the
   next play. Titles not in the catalog are resolved on demand from the built-in providers and
@@ -47,12 +58,13 @@ through the Worker so the browser can play HLS and direct video with the require
   bandwidth, timestamps), resolve state, list sources/items and scan status are stored in
   Cloudflare D1. A Cron Trigger rescans every enabled list source every 6 hours, and resolved
   streams are reused for 1 day (configurable) before refreshing in the background.
-- **Search, browse and My List** — header search with debounced live results, Movies and TV Shows
-  grids with genre filters, and **My List** saved locally in the browser.
+- **Search and browse** — live results while typing, by title or genre, and Movies and TV Shows
+  pages with genre filters and sorting.
 - **Serverless by design** — no servers to manage; the Worker proxies TMDB and sources, hides all
   upstream secrets, and caches TMDB responses at the edge with the Cache API.
-- **Responsive and accessible** — phone layout with a bottom tab bar, keyboard-openable cards, focus styles, reduced
-  motion support and semantic markup.
+- **Responsive and accessible** — phone layout with a bottom tab bar, everything within reach of the
+  keyboard (arrow keys move between cards the way they lie on screen), visible focus, screen reader
+  labels, reduced motion support, and clear messages when something is empty, broken or offline.
 
 ## Tech stack
 
@@ -61,7 +73,7 @@ through the Worker so the browser can play HLS and direct video with the require
 | Language | TypeScript (strict) |
 | Runtime / package manager / bundler / tests | Bun |
 | Serverless platform | Cloudflare Workers + Static Assets + D1 + Cache API |
-| Frontend | TypeScript + hand-written CSS + hls.js (light build) |
+| Frontend | TypeScript + hand-written CSS + hls.js |
 | Metadata | TMDB API v3/v4 (optional; demo fallback built in) |
 | Stream sources | 7 embed providers + Ployan/Goojara + index/M3U/static/HTML lists |
 | Local dev tooling | Wrangler |
@@ -113,7 +125,7 @@ overrides the default region only when Cloudflare does not report the visitor's 
 | Command | What it does |
 | --- | --- |
 | `bun run dev` | Build `dist/` and run `wrangler dev` locally |
-| `bun run build` | Bundle `src/main.ts` with Bun and copy static assets to `dist/` |
+| `bun run build` | Bundle the frontend with Bun into hashed files and copy static assets to `dist/` |
 | `bun run db:migrate:local` | Apply D1 migrations to the local database |
 | `bun run db:migrate` | Apply D1 migrations to the remote database |
 | `bun run test` | Run the Bun test suite |
@@ -137,21 +149,37 @@ worker/
 shared/
   types.ts      Types shared by the Worker and frontend
 src/
-  index.html    App shell (header, hero, content, footer, player root, modal root, toast)
-  main.ts       Client state, routing, search, hero carousel, modal and events
-  player.ts     Watch player: fetch streams, HLS.js/direct playback, source selector
-  api.ts        API client + localStorage watchlist
-  ui.ts         Safe HTML rendering helpers and icons
+  index.html    App shell (header, hero, content, footer, dialog root, player root, toast)
+  main.ts       Page state, loading, actions and events; ties the other modules together
+  router.ts     Addresses and history, with the title dialog and the player on top of a page
+  store.ts      Profiles, My List, ratings, watch progress, searches, preferences (localStorage)
+  catalog.ts    Known titles, rows, genres, sorting, taste matching and similar titles
+  api.ts        API client, details cache and error messages
+  hero.ts       Slideshow of featured titles
+  cards.ts      Cards, rows, grids and the feed, with their loading placeholders
+  pages.ts      Markup of each page below the header
+  dialog.ts     Title dialog: details, episodes, similar titles, providers and cast
+  episodes.ts   Episode board, shared by the title dialog and the player
+  player.ts     Full-screen player: stream loading, HLS.js/direct playback, controls, panels
+  subtitles.ts  Turns text tracks on and off and draws them
+  tracks.ts     Names for audio and subtitle tracks, and which one fits an earlier choice
   preview.ts    Hover preview that a card expands into
+  popups.ts     Profile editor and list of keyboard shortcuts
+  trailer.ts    Trailer player
+  keyboard.ts   Arrow keys between cards
+  transition.ts View Transitions between pages, the title dialog and the player
   ambient.ts    Samples artwork colour for the page glow; keeps dark title logos readable
-  styles.css    Netflix-inspired dark UI, responsive layout, player, skeletons, modal
+  ui.ts         Safe HTML rendering helpers
+  icons.ts      Icons
+  styles/       CSS by area: base, header, hero, rows, pages, dialog, player, motion and contrast
+  manifest.webmanifest  Lets the site be installed as an app
 scripts/
-  build.ts      Bun.build frontend bundler + static file copy
+  build.ts      Bun.build frontend bundler, hashed file names, cache headers + static file copy
 migrations/
   0001_init.sql D1 schema: streams, resolve_state, list_sources, list_items, list_scans
 tests/
-  *.test.ts     Bun unit/API tests
-assets/icon.svg App icon / favicon
+  *.test.ts     Bun unit/API tests for the Worker, and for the router, store and catalog
+assets/         App icon as SVG and PNG
 assets/fonts/   Archivo variable font (SIL Open Font License), self-hosted
 wrangler.jsonc  Cloudflare Worker + Static Assets + D1 + SPA fallback config
 docs/stream-sources.md  Full notes on how the configured sources work
@@ -276,7 +304,8 @@ source to respect the Workers subrequest limit; very large indexes may need a re
 
 - **Worker** (`worker/index.ts`) — API routing, region selection, edge caching, TMDB proxy,
   source resolution, HLS rewriting, stream proxying and the scheduled list-source scan.
-- **Static Assets** (`dist/`) — prebuilt HTML, CSS, one bundled ES module (`app.js`) and icon.
+- **Static Assets** (`dist/`) — prebuilt HTML, icons, fonts, and hashed CSS and ES modules in
+  `static/`, which browsers may keep for good (`_headers`).
 - **D1** (`streluxe-db`) — stream metadata, resolve state and list sources/items.
 - **Cron Trigger** (`0 */6 * * *`) — rescans every enabled list source into D1.
 - **Cache API** (`caches.default`) — avoids re-fetching TMDB rows/searches/details.

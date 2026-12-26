@@ -1,0 +1,438 @@
+/* The slideshow of featured titles. */
+
+/* The picture takes its share of the window, but in a low one it is still high
+   enough for the bars above it, a logo, a line of facts, the text and the buttons. */
+body {
+  --bars: var(--header-h);
+  --hero-share: clamp(560px, 94vh, 1180px);
+  --hero-logo: clamp(100px, 22vh, 210px);
+  --hero-text: clamp(1rem, 1.25vw, 1.25rem);
+  --hero-lines: 3;
+  /* From the buttons down to the lower edge; the first row reaches into it. */
+  --hero-below: calc(var(--overlap) + clamp(44px, 7vh, 84px));
+  --hero-h: max(
+    var(--hero-share),
+    var(--bars) + var(--hero-logo) + 1.6rem + var(--hero-lines) * 1.45 * var(--hero-text) + 122px +
+      var(--hero-below)
+  );
+}
+
+/* These pages have less height, and their genres above. */
+[data-page="browse"] {
+  --bars: calc(var(--header-h) + var(--subhead-h));
+  --hero-share: clamp(500px, 80vh, 960px);
+  --hero-logo: clamp(80px, 16vh, 170px);
+}
+
+.hero {
+  position: relative;
+}
+
+.hero-slides {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* A title with more to say than that makes the picture higher. */
+.hero-slide {
+  position: relative;
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: var(--hero-h);
+  padding: calc(var(--bars) + 20px) var(--pad) var(--hero-below);
+}
+
+.hero-slide.is-waiting {
+  visibility: hidden;
+}
+
+/* The picture melts into the light it gives the room. */
+.hero-bg {
+  position: absolute;
+  inset: 0;
+  background: none;
+  mask-image: linear-gradient(
+    #000 calc(100% - var(--overlap) * 2.6),
+    transparent calc(100% - var(--overlap) * 0.55)
+  );
+  animation: fade-in 0.9s linear;
+}
+
+.hero-img.hero-img {
+  object-position: center 20%;
+  opacity: 1;
+  transform-origin: 68% 34%;
+  animation: push-in 16s linear forwards;
+}
+
+/* The camera moves in very slowly while a title is up. */
+@keyframes push-in {
+  to {
+    scale: 1.06;
+  }
+}
+
+.hero-shade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(77deg, rgb(0 0 0 / 0.78) 4%, rgb(0 0 0 / 0.42) 34%, transparent 62%);
+}
+
+.hero-content {
+  position: relative;
+  width: min(40rem, 100%);
+  animation: fade-in 0.5s 0.3s linear backwards;
+}
+
+/* The words go before the next ones arrive, so they never cross. */
+.hero-slide.is-leaving .hero-content {
+  animation: fade-out 0.2s linear forwards;
+}
+
+.hero-slide.is-leaving .hero-bg {
+  animation: fade-out 0.6s 0.3s linear forwards;
+}
+
+/* A name in letters, over one to three lines, is about as high as a logo. */
+.hero .title-art {
+  margin-bottom: 20px;
+  font-size: clamp(3rem, min(8.6vw, var(--hero-logo) * 0.72), 8.5rem);
+  text-shadow: 0 2px 30px rgb(0 0 0 / 0.4);
+}
+
+.hero .title-art--medium {
+  font-size: clamp(2.7rem, min(6.6vw, var(--hero-logo) * 0.56), 6.6rem);
+}
+
+.hero .title-art--long {
+  font-size: clamp(2.3rem, min(5vw, var(--hero-logo) * 0.375), 5rem);
+}
+
+.hero .title-art img {
+  width: min(480px, 88%);
+  height: var(--hero-logo);
+}
+
+[data-page="browse"] .hero .title-art img {
+  width: min(400px, 80%);
+}
+
+.hero .meta {
+  margin-bottom: 12px;
+  color: var(--white);
+}
+
+.hero-overview {
+  display: -webkit-box;
+  max-width: min(34em, 640px);
+  margin-bottom: 24px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--hero-lines);
+  font-size: var(--hero-text);
+  text-shadow: 0 1px 10px rgb(0 0 0 / 0.5);
+}
+
+.hero-actions {
+  gap: 12px;
+}
+
+.hero-actions .round-btn {
+  width: 46px;
+  height: 46px;
+}
+
+/* ---------- Picking another title ---------- */
+
+.hero-picker {
+  position: absolute;
+  right: var(--pad);
+  bottom: var(--hero-below);
+  display: flex;
+  gap: 10px;
+}
+
+.hero-pick {
+  width: clamp(84px, 7.6vw, 132px);
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.hero-pick-art {
+  aspect-ratio: 16 / 9;
+  border-radius: var(--radius);
+}
+
+.hero-pick-art img {
+  filter: brightness(0.6);
+}
+
+.hero-pick:hover .hero-pick-art img,
+.hero-pick.is-active .hero-pick-art img {
+  filter: none;
+}
+
+/* The thumbnail of the title that is up pauses the slideshow. */
+.hero-pick-state {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 0.5);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.hero-pick.is-active:is(:hover, :focus-visible) .hero-pick-state,
+.is-paused .hero-pick.is-active .hero-pick-state {
+  opacity: 1;
+}
+
+.hero-pick-bar {
+  display: block;
+  height: 3px;
+  margin-top: 8px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.28);
+}
+
+.hero-pick-bar span {
+  display: block;
+  height: 100%;
+  background: var(--white);
+  transform: scaleX(0);
+  transform-origin: left;
+}
+
+/* This bar is the timer: hero.ts moves on when it is full. */
+.hero-pick.is-active .hero-pick-bar span {
+  animation: hero-progress 10s linear forwards;
+}
+
+@keyframes hero-progress {
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.hero:hover .hero-pick-bar span,
+.hero:focus-within .hero-pick-bar span,
+.hero.is-paused .hero-pick-bar span,
+.hero.is-away :is(.hero-pick-bar span, .hero-img),
+body:is(.is-covered, :has(> dialog[open])) :is(.hero-pick-bar span, .hero-img) {
+  animation-play-state: paused !important;
+}
+
+/* ---------- While loading ---------- */
+
+/* Black melts into the light as the picture will. */
+.hero-skeleton .hero-bg {
+  background: var(--black);
+  animation: none;
+}
+
+.hero-skeleton .title-art {
+  width: min(420px, 80%);
+  height: var(--hero-logo);
+}
+
+/* ---------- Tablet ---------- */
+
+@media (max-width: 1000px) {
+  body {
+    --hero-below: calc(var(--overlap) + 72px);
+  }
+
+  .hero-picker {
+    left: var(--pad);
+    right: auto;
+    bottom: calc(var(--overlap) + 24px);
+    gap: 6px;
+  }
+
+  .hero-pick {
+    width: 34px;
+    padding: 10px 0;
+  }
+
+  .hero-pick-art {
+    display: none;
+  }
+
+  .hero-pick-bar {
+    margin: 0;
+  }
+}
+
+/* ---------- Phone ---------- */
+
+/* The hero becomes the poster itself, whole, with its controls below. */
+@media (max-width: 720px) {
+  .hero {
+    padding: calc(var(--bars) + 4px) var(--pad) 0;
+  }
+
+  [data-page="browse"] .hero {
+    padding-top: calc(var(--bars) + 8px);
+  }
+
+  .hero-slide {
+    align-items: center;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .hero-bg {
+    position: relative;
+    inset: auto;
+    width: min(100% - 28px, 58svh * 2 / 3);
+    aspect-ratio: 2 / 3;
+    border-radius: 10px;
+    box-shadow: 0 16px 44px rgb(0 0 0 / 0.5);
+    mask-image: none;
+  }
+
+  .hero-img.hero-img {
+    animation: none;
+  }
+
+  .hero-shade {
+    display: none;
+  }
+
+  .hero-content {
+    width: 100%;
+    padding-top: 16px;
+    text-align: center;
+  }
+
+  /* Posters already carry the title. */
+  .hero-slide.has-poster .title-art {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .hero .hero-content .title-art {
+    margin-bottom: 12px;
+    font-size: 3rem;
+  }
+
+  .hero-overview {
+    display: none;
+  }
+
+  /* Two lines high even with less in it, so the page below stays put from title to title. */
+  .hero .meta {
+    align-content: center;
+    justify-content: center;
+    gap: 2px 12px;
+    min-height: 3.4em;
+    font-size: 0.9rem;
+  }
+
+  .hero .meta-genres {
+    flex-basis: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .hero-actions {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+
+  .hero-actions .btn {
+    flex: 1;
+    padding: 0 10px;
+    font-size: 1rem;
+  }
+
+  .hero-picker {
+    position: static;
+    justify-content: center;
+    min-height: 31px;
+    padding: 6px 0 2px;
+  }
+
+  .hero-pick {
+    width: 24px;
+  }
+
+  .hero-skeleton .hero-bg {
+    background: rgb(255 255 255 / 0.1);
+    animation: breathe 1.4s ease-in-out infinite alternate;
+  }
+
+  .hero-skeleton .skeleton-line--btn {
+    width: 100%;
+  }
+}
+
+/* A small one held sideways: the poster on the left, everything else beside it. */
+@media (max-width: 720px) and (max-height: 460px) {
+  .hero-slide {
+    flex-direction: row;
+    align-items: center;
+    gap: 26px;
+  }
+
+  .hero-bg {
+    flex: none;
+    width: calc(58svh * 2 / 3);
+  }
+
+  .hero-content {
+    flex: 1;
+    padding: 0;
+    text-align: left;
+  }
+
+  .hero .meta {
+    justify-content: flex-start;
+  }
+
+  .hero-overview {
+    display: -webkit-box;
+  }
+
+  .hero-picker {
+    justify-content: flex-start;
+  }
+
+  /* With the genres above there is only room for the buttons. */
+  [data-page="browse"] .hero-slide {
+    align-items: flex-start;
+  }
+
+  [data-page="browse"] .hero-overview {
+    display: none;
+  }
+}
+
+@media (max-width: 350px) {
+  .hero .rank-when {
+    display: none;
+  }
+}
+
+/* Held sideways, a phone has room for the title and its buttons. */
+@media (max-height: 500px) and (min-width: 721px) {
+  body,
+  [data-page="browse"] {
+    --hero-share: 400px;
+    --hero-logo: 90px;
+    --hero-lines: 0;
+  }
+
+  .hero-overview {
+    display: none;
+  }
+}

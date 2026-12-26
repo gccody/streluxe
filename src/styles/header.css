@@ -1,0 +1,485 @@
+/* The bar at the top (with tabs at the bottom on phones), footer and toast. */
+
+.skip-link {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  z-index: 400;
+  padding: 12px 18px;
+  border-radius: var(--radius);
+  background: var(--white);
+  color: var(--black);
+  font-weight: 650;
+  translate: 0 -80px;
+}
+
+.skip-link:focus {
+  translate: 0;
+}
+
+.site-header {
+  position: fixed;
+  inset: 0 var(--strip) auto 0;
+  z-index: 100;
+  height: var(--header-h);
+}
+
+/* The bar's background lives on a pseudo-element: a backdrop-filter on the
+   header itself would trap the fixed tab bar inside it on phones. */
+.site-header::before,
+.site-header::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.site-header::before {
+  bottom: -28px;
+  background: linear-gradient(rgb(0 0 0 / 0.62), transparent);
+}
+
+.site-header::after {
+  background: rgb(0 0 0 / 0.74);
+  backdrop-filter: blur(18px) saturate(1.5);
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+
+.site-header.is-scrolled::after {
+  opacity: 1;
+}
+
+/* On the Movies and TV pages one background carries the genre bar as well. */
+[data-page="browse"] .site-header::before {
+  bottom: calc(var(--subhead-h) * -1 - 28px);
+}
+
+[data-page="browse"] .site-header::after {
+  bottom: calc(var(--subhead-h) * -1);
+}
+
+.header-inner {
+  display: flex;
+  align-items: center;
+  gap: clamp(20px, 3vw, 48px);
+  height: 100%;
+  padding: 0 var(--pad);
+}
+
+.brand {
+  color: var(--red);
+  font-size: 2.05rem;
+  font-weight: 900;
+  font-stretch: 66%;
+  line-height: 1;
+  letter-spacing: 0.005em;
+  white-space: nowrap;
+}
+
+.main-nav {
+  display: flex;
+  align-items: center;
+  gap: clamp(14px, 1.7vw, 26px);
+}
+
+.main-nav a {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 0;
+  color: rgb(255 255 255 / 0.78);
+  font-size: 0.94rem;
+  white-space: nowrap;
+  transition: color 0.15s;
+}
+
+.main-nav a:hover {
+  color: var(--white);
+}
+
+.main-nav a[aria-current] {
+  color: var(--white);
+  font-weight: 700;
+}
+
+/* Holds the width of the bold label, so the others don't move when it changes. */
+.nav-label {
+  display: inline-block;
+  text-align: center;
+}
+
+.nav-label::after {
+  content: attr(data-label);
+  display: block;
+  height: 0;
+  overflow: hidden;
+  font-weight: 700;
+  visibility: hidden;
+}
+
+.nav-icon {
+  display: none;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-left: auto;
+}
+
+.search-form {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  transition:
+    background 0.25s,
+    border-color 0.25s;
+}
+
+.search-form.is-open {
+  border-color: rgb(255 255 255 / 0.7);
+  background: rgb(0 0 0 / 0.7);
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 40px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.search-form input {
+  width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 0.94rem;
+  outline: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    width 0.3s var(--ease),
+    opacity 0.2s,
+    visibility 0.3s;
+}
+
+.search-form.is-open input {
+  width: min(260px, 30vw);
+  padding-right: 10px;
+  opacity: 1;
+  visibility: visible;
+  /* Visible at once: a hidden input can't take the focus that opening gives it. */
+  transition:
+    width 0.3s var(--ease),
+    opacity 0.2s;
+}
+
+.search-form input::placeholder {
+  color: var(--muted);
+}
+
+.search-form input::-webkit-search-cancel-button {
+  cursor: pointer;
+  filter: grayscale(1) brightness(1.8);
+}
+
+.profile-btn {
+  display: inline-flex;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  transition: scale 0.12s;
+}
+
+.profile-btn:active {
+  scale: 0.94;
+}
+
+/* ---------- Profile menu ---------- */
+
+.menu {
+  position: fixed;
+  inset: calc(var(--header-h) - 4px) var(--pad) auto auto;
+  width: 252px;
+  margin: 0;
+  padding: 8px;
+  border: 0;
+  border-radius: 6px;
+  background: #1f1f1f;
+  box-shadow: 0 18px 50px rgb(0 0 0 / 0.7);
+  color: var(--white);
+  font-size: 0.95rem;
+}
+
+.menu:popover-open {
+  animation: menu-in 0.16s var(--ease);
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    translate: 0 -8px;
+  }
+}
+
+@supports not selector(:popover-open) {
+  .menu {
+    display: none;
+  }
+}
+
+.menu-who,
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  text-align: left;
+}
+
+.menu-who {
+  font-weight: 700;
+}
+
+.menu-who span:last-child,
+.menu-item span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu-item {
+  color: var(--soft);
+}
+
+.menu-item svg {
+  box-sizing: content-box;
+  width: 22px;
+  height: 22px;
+  padding: 0 6px;
+}
+
+.menu-item:hover,
+.menu-item:focus-visible {
+  background: var(--wash);
+  color: var(--white);
+}
+
+.menu-item:focus-visible {
+  outline-offset: -3px;
+}
+
+/* ---------- Footer ---------- */
+
+.site-footer {
+  padding: 32px var(--pad) 48px;
+  color: var(--muted);
+  font-size: 0.86rem;
+}
+
+/* It comes with the page, not before it. */
+main:has(> #content:empty) + .site-footer {
+  visibility: hidden;
+}
+
+.site-footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+  margin-bottom: 16px;
+  color: var(--soft);
+  font-size: 0.94rem;
+}
+
+.site-footer nav a {
+  padding: 5px 0;
+}
+
+.site-footer nav a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.site-footer p {
+  max-width: 48em;
+}
+
+.site-footer p + p {
+  margin-top: 8px;
+}
+
+/* ---------- Toast ---------- */
+
+.toast {
+  position: fixed;
+  bottom: calc(var(--tabs-h) + 24px);
+  left: 50%;
+  z-index: 300;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  min-height: 48px;
+  padding: 6px 20px;
+  border-radius: var(--radius);
+  background: var(--white);
+  color: var(--black);
+  font-weight: 650;
+  line-height: 1.3;
+  opacity: 0;
+  visibility: hidden;
+  translate: -50% 14px;
+  transition:
+    opacity 0.2s,
+    translate 0.25s var(--ease),
+    visibility 0.25s;
+}
+
+/* In the player it keeps clear of the subtitles and the controls. */
+.is-playing .toast {
+  top: calc(env(safe-area-inset-top) + 88px);
+  bottom: auto;
+  translate: -50% -14px;
+}
+
+/* Upright, there is room for it below the picture. */
+@media (orientation: portrait) {
+  .is-playing .toast {
+    top: auto;
+    bottom: calc(env(safe-area-inset-bottom) + 112px);
+    translate: -50% 14px;
+  }
+}
+
+.toast.is-visible {
+  opacity: 1;
+  visibility: visible;
+  translate: -50% 0;
+}
+
+.toast button {
+  flex: none;
+  min-height: 36px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.toast button:focus-visible {
+  outline-color: var(--black);
+  outline-offset: 0;
+}
+
+/* ---------- Narrower ---------- */
+
+@media (max-width: 900px) and (min-width: 721px) {
+  .header-inner {
+    gap: 20px;
+  }
+
+  .main-nav {
+    gap: 14px;
+  }
+
+  .main-nav a {
+    font-size: 0.9rem;
+  }
+
+  .nav-rest {
+    display: none;
+  }
+
+  .nav-label::after {
+    display: none;
+  }
+
+  .is-searching .main-nav a:not([aria-current]) {
+    display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .site-header {
+    padding-top: env(safe-area-inset-top);
+  }
+
+  .brand {
+    font-size: 1.75rem;
+  }
+
+  .main-nav {
+    position: fixed;
+    inset: auto var(--strip) 0 0;
+    justify-content: space-around;
+    gap: 0;
+    height: var(--tabs-h);
+    padding-bottom: env(safe-area-inset-bottom);
+    border-top: 1px solid var(--line);
+    background: rgb(10 10 10 / 0.86);
+    backdrop-filter: blur(20px) saturate(1.5);
+  }
+
+  .main-nav a {
+    flex: 1;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    height: 100%;
+    padding: 0;
+    color: var(--muted);
+    font-size: 0.7rem;
+  }
+
+  .main-nav a:focus-visible {
+    outline-offset: -4px;
+  }
+
+  .nav-icon {
+    display: block;
+  }
+
+  .nav-rest,
+  .nav-label::after {
+    display: none;
+  }
+
+  /* Searching takes the whole bar. */
+  .is-searching .brand {
+    display: none;
+  }
+
+  .is-searching .header-actions,
+  .is-searching .search-form {
+    flex: 1;
+  }
+
+  .search-form.is-open input {
+    flex: 1;
+    width: 100%;
+    /* Anything smaller makes iPhones zoom in on the field. */
+    font-size: 1rem;
+  }
+
+  .menu-item--keys {
+    display: none;
+  }
+}

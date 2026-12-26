@@ -6,7 +6,7 @@ import { imgUrl } from "./ui";
  * keeps every glow equally dark, so text contrast doesn't depend on the film.
  */
 
-const NEUTRAL = "oklch(0.2 0.008 260)";
+export const NEUTRAL = "oklch(0.2 0.008 260)";
 const HUE_BINS = 18;
 const cache = new Map<string, Promise<string>>();
 
@@ -88,14 +88,68 @@ export function glowFor(path: string | null | undefined): Promise<string> {
   return glow;
 }
 
-let pageGlow = 0;
+const layers = document.querySelector<HTMLElement>("#ambient")!;
+const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+let pageArt: string | null = null;
+let focusArt: string | null = null;
+let shown = "";
+let turn = 0;
+
+/** The browser's own bars take the colour too, but don't all read oklch(). */
+export function toRgb(light: string): string {
+  const [lightness = 0, chroma = 0, hue = 0] = (light.match(/[\d.]+/g) ?? []).map(Number);
+  const a = chroma * Math.cos((hue * Math.PI) / 180);
+  const b = chroma * Math.sin((hue * Math.PI) / 180);
+  const l = (lightness + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+  const m = (lightness - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+  const s = (lightness - 0.0894841775 * a - 1.291485548 * b) ** 3;
+  const channels = [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ].map((value) => {
+    const v = Math.min(1, Math.max(0, value));
+    return Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055));
+  });
+  return `rgb(${channels.join(", ")})`;
+}
+
+/**
+ * Fade the room to a new colour. Each colour is a layer that fades in over the
+ * last one, which the GPU does alone; animating a colour that the whole page
+ * inherits would restyle every element on every frame.
+ */
+export function shine(light: string): void {
+  if (light === shown) return;
+  shown = light;
+  const layer = document.createElement("i");
+  layer.style.setProperty("--light", light);
+  layer.addEventListener("animationend", () => {
+    while (layers.firstElementChild && layers.firstElementChild !== layer) {
+      layers.firstElementChild.remove();
+    }
+  });
+  layers.append(layer);
+  themeColor?.setAttribute("content", toRgb(light));
+}
+
+function relight(): void {
+  const now = ++turn;
+  void glowFor(focusArt ?? pageArt).then((light) => {
+    if (now === turn) shine(light);
+  });
+}
 
 /** Light the whole page from one title's artwork (or go neutral). */
 export function lightPage(path: string | null | undefined): void {
-  const seq = ++pageGlow;
-  void glowFor(path).then((glow) => {
-    if (seq === pageGlow) document.documentElement.style.setProperty("--glow", glow);
-  });
+  pageArt = path ?? null;
+  relight();
+}
+
+/** Borrow the light for the title under the mouse; null gives it back to the page. */
+export function lightFocus(path: string | null | undefined): void {
+  focusArt = path ?? null;
+  relight();
 }
 
 /** Some title logos are drawn in black for light pages; flip those to white. */

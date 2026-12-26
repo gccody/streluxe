@@ -1,0 +1,140 @@
+/* Going from one page, title or film to the next. transition.ts says which. */
+
+::view-transition {
+  /* Never in the way of the next click. */
+  pointer-events: none;
+}
+
+::view-transition-group(*) {
+  animation-duration: 0.34s;
+  animation-timing-function: var(--ease);
+}
+
+/* The new picture fades in over the old one. Browsers would add the two up
+   instead, and Chromium sometimes leaves the old one in that sum for a few
+   frames too many: a bright flash. */
+::view-transition-old(root) {
+  animation: none;
+}
+
+::view-transition-new(root) {
+  animation-name: fade-in;
+  animation-duration: 0.22s;
+}
+
+/* Hidden as well, so that nothing can paint it again after it has faded. */
+@keyframes leave {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+/* The artwork grows out of the card. Both pictures fill the frame on the way,
+   whatever their own shape. */
+::view-transition-group(shared-art) {
+  overflow: clip;
+  border-radius: 6px;
+}
+
+::view-transition-old(shared-art),
+::view-transition-new(shared-art) {
+  height: 100%;
+  object-fit: cover;
+}
+
+::view-transition-old(shared-art) {
+  animation: leave 0.14s 0.06s linear forwards;
+}
+
+/* The card it should go back to is gone: it leaves as fast as the page appears. */
+::view-transition-old(shared-art):only-child {
+  animation: leave 0.22s var(--ease) forwards;
+}
+
+::view-transition-new(shared-art) {
+  animation-name: fade-in;
+  animation-duration: 0.2s;
+}
+
+/* Everything that lies on top of the artwork has to travel separately, or the
+   artwork would cover it until it has arrived. */
+:root:is([data-transition="open"], [data-transition="swap"], [data-transition="close"]) .dialog-copy {
+  view-transition-name: dialog-copy;
+}
+
+:root:is([data-transition="open"], [data-transition="swap"], [data-transition="close"]) .dialog-close {
+  view-transition-name: dialog-close;
+}
+
+:root[data-transition="play"] .player-top {
+  view-transition-name: player-top;
+}
+
+::view-transition-new(dialog-copy),
+::view-transition-new(dialog-close),
+::view-transition-new(player-top) {
+  animation: fade-in 0.22s 0.14s linear backwards;
+}
+
+::view-transition-old(dialog-copy),
+::view-transition-old(dialog-close) {
+  animation: leave 0.1s linear forwards;
+}
+
+:root[data-transition="close"]::view-transition-group(*) {
+  animation-duration: 0.26s;
+}
+
+/* Between pages the old one makes way first. The bar stays where it is and
+   shows at once where we are going. */
+:root[data-transition="page"] .site-header {
+  view-transition-name: site-header;
+}
+
+:root[data-transition="page"]::view-transition-group(*),
+:root[data-transition="page"]::view-transition-new(root) {
+  animation-duration: 0.24s;
+}
+
+:root[data-transition="page"]::view-transition-old(root) {
+  animation: leave 0.12s linear forwards;
+}
+
+:root[data-transition="page"]::view-transition-old(site-header) {
+  display: none;
+}
+
+:root[data-transition="page"]::view-transition-new(site-header) {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  *::backdrop {
+    animation-duration: 0.001ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.001ms !important;
+    transition-delay: 0s !important;
+  }
+
+  .hero-img.hero-img {
+    animation: none;
+  }
+
+  /* Nothing moves on by itself: the bar only marks the current title. */
+  .hero-pick.is-active .hero-pick-bar span {
+    animation: none;
+    transform: none;
+  }
+
+  /* A spinner that stands still looks broken. */
+  .spinner {
+    animation-duration: 2.4s !important;
+    animation-iteration-count: infinite !important;
+  }
+}

@@ -1,0 +1,44 @@
+/* For people who need stronger contrast. */
+
+@media (prefers-contrast: more) {
+  :root {
+    --soft: #f2f2f2;
+    --muted: #d9d9d9;
+    --line: rgb(255 255 255 / 0.5);
+  }
+
+  .player-subtitles p {
+    padding-inline: 0.5em;
+    background: var(--black);
+  }
+}
+
+/* Contrast themes, on Windows for one, replace every colour and drop all backgrounds. */
+@media (forced-colors: active) {
+  /* These lie on a picture, or say what they say with colour alone. */
+  .player,
+  .player-wait,
+  .switch,
+  .spinner,
+  .progress,
+  .gel,
+  .hero-pick-bar,
+  .row-pages,
+  .chip[aria-current],
+  .chip[aria-pressed="true"] {
+    forced-color-adjust: none;
+  }
+
+  .player {
+    color: var(--white);
+  }
+
+  /* Without a background, what floats or can be pressed needs an edge. */
+  :is(.btn, .chip, .episode, .similar, .preview, .dialog, .popup, .menu, .toast):not(.player *) {
+    border: 1px solid ButtonBorder;
+  }
+
+  .episode.is-current:not(.player *) {
+    border: 3px solid Highlight;
+  }
+}

@@ -1,0 +1,736 @@
+/* Everything below the header that isn't rows of cards. */
+
+.page-head {
+  padding: calc(var(--header-h) + clamp(28px, 5vh, 60px)) var(--pad) clamp(20px, 2.5vw, 34px);
+}
+
+.page-head h1,
+.gate h1,
+.missing h1 {
+  font-size: clamp(2.8rem, 5.6vw, 5.4rem);
+  font-weight: 850;
+  font-stretch: 66%;
+  line-height: 0.95;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.page-sub {
+  margin-top: 10px;
+  color: var(--soft);
+}
+
+/* As high as the words they stand for. */
+.page-head .skeleton-line--title {
+  width: min(420px, 70%);
+  height: clamp(2.66rem, 5.32vw, 5.13rem);
+}
+
+.page-head .skeleton-line--sm {
+  margin: 13px 0 2px;
+}
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  margin-top: 24px;
+}
+
+.content > .notice {
+  padding: 48px var(--pad) 0;
+}
+
+/* ---------- Movies and TV shows: the bar with the genres ---------- */
+
+.subhead {
+  position: sticky;
+  top: var(--header-h);
+  z-index: 101;
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  height: var(--subhead-h);
+  /* The hero starts at the top of the page, underneath. */
+  margin-bottom: calc(var(--subhead-h) * -1);
+  padding: 0 var(--pad) 10px;
+}
+
+.subhead-title {
+  flex: none;
+  font-size: 1.95rem;
+  font-weight: 850;
+  font-stretch: 66%;
+  line-height: 1;
+  letter-spacing: -0.005em;
+}
+
+.subhead .chips {
+  flex: 1;
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 6px;
+  margin: 0 -6px;
+  scrollbar-width: none;
+}
+
+.subhead .chips::-webkit-scrollbar {
+  display: none;
+}
+
+.subhead .chip {
+  padding: 0 13px;
+  background: rgb(0 0 0 / 0.28);
+}
+
+.subhead .chip[aria-current] {
+  background: var(--white);
+}
+
+/* The chips fade out where there are more of them. */
+.subhead .chips {
+  --before: 0px;
+  --after: 0px;
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 var(--before),
+    #000 calc(100% - var(--after)),
+    transparent
+  );
+}
+
+.subhead .chips[data-before] {
+  --before: 56px;
+}
+
+.subhead .chips[data-after] {
+  --after: 56px;
+}
+
+/* A genre's own list, below its hero... */
+.content--grid > .grid-head:first-child {
+  padding-top: 8px;
+}
+
+/* ...or on its own when there is nothing to feature. */
+.hero[hidden] + .content--grid > .grid-head:first-child,
+.hero[hidden] + .content--grid > .empty-state:first-child {
+  padding-top: calc(var(--header-h) + var(--subhead-h) + 28px);
+}
+
+[data-page="browse"] .hero:not([hidden]) + .content--grid {
+  margin-top: calc(var(--overlap) * -0.62);
+}
+
+/* ---------- New & Popular ---------- */
+
+.feed {
+  display: grid;
+  gap: clamp(36px, 5vw, 80px);
+  max-width: 2200px;
+  padding: 0 var(--pad) 40px;
+}
+
+.feed-item {
+  display: grid;
+  grid-template-columns: minmax(0, 60fr) minmax(0, 40fr);
+  align-items: center;
+  gap: clamp(22px, 3vw, 52px);
+}
+
+/* Numeral, picture and buttons all stand on one line. */
+.feed-item--ranked {
+  grid-template-columns: clamp(90px, 10vw, 190px) minmax(0, 54fr) minmax(0, 38fr);
+  align-items: end;
+}
+
+.feed-art {
+  aspect-ratio: 16 / 9;
+  border-radius: 6px;
+}
+
+/* Only the title in the middle of the window is fully lit; it also lights the page. */
+.feed-art img.is-loaded {
+  opacity: 0.45;
+  transition: opacity 0.5s linear;
+}
+
+.feed-item.is-current .feed-art img.is-loaded,
+.feed-item:focus-within .feed-art img.is-loaded {
+  opacity: 1;
+}
+
+.feed-rank {
+  justify-self: end;
+  /* Across the gap, and a little way behind the picture. */
+  margin-right: calc(clamp(22px, 3vw, 52px) * -1 - 0.5vw);
+  font-size: clamp(11rem, 21vw, 24rem);
+}
+
+.feed-item--ranked .feed-art {
+  z-index: 1;
+}
+
+.feed-text .title-art {
+  margin-bottom: 16px;
+  font-size: clamp(2.2rem, 4.2vw, 4.2rem);
+}
+
+.feed-text .title-art--medium {
+  font-size: clamp(2rem, 3.5vw, 3.5rem);
+}
+
+.feed-text .title-art--long {
+  font-size: clamp(1.8rem, 2.8vw, 2.8rem);
+}
+
+.feed-overview {
+  display: -webkit-box;
+  max-width: 34em;
+  margin: 10px 0 20px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+}
+
+/* ---------- Search ---------- */
+
+.search-section {
+  margin-bottom: 36px;
+}
+
+.search-section > .chips {
+  padding: 0 var(--pad);
+}
+
+.recent {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 var(--pad);
+}
+
+.recent li {
+  display: inline-flex;
+  align-items: center;
+  min-height: 42px;
+  padding-right: 5px;
+  border-radius: 21px;
+  background: var(--wash);
+}
+
+.recent a {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  max-width: 60vw;
+  padding: 8px 2px 8px 14px;
+  border-radius: 21px;
+}
+
+.recent a span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.recent a svg {
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+}
+
+.recent li:hover {
+  background: rgb(255 255 255 / 0.14);
+}
+
+/* ---------- Who's watching? ---------- */
+
+.gate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(28px, 5vh, 52px);
+  min-height: 88vh;
+  padding: calc(var(--header-h) + 16px) var(--pad) 40px;
+  text-align: center;
+}
+
+.gate-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: clamp(16px, 2.2vw, 34px);
+}
+
+.gate-tile {
+  display: grid;
+  gap: 14px;
+  width: clamp(116px, 12vw, 176px);
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--soft);
+  font-size: 1.1rem;
+}
+
+.gate-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: 8px;
+  transition: scale 0.25s var(--ease);
+}
+
+.gate-art .gel {
+  width: 100%;
+  border-radius: inherit;
+  font-size: clamp(5rem, 9vw, 8.4rem);
+}
+
+.gate-tile--add .gate-art {
+  background: var(--wash);
+}
+
+.gate-tile--add svg {
+  width: 56px;
+  height: 56px;
+}
+
+.gate-edit {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: inherit;
+  background: rgb(0 0 0 / 0.6);
+  color: var(--white);
+}
+
+.gate-edit svg {
+  width: 44px;
+  height: 44px;
+}
+
+.gate-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gate-tile:hover .gate-art,
+.gate-tile:focus-visible .gate-art {
+  scale: 1.05;
+}
+
+.gate-tile:hover,
+.gate-tile:focus-visible {
+  color: var(--white);
+}
+
+/* ---------- Settings ---------- */
+
+.settings {
+  display: grid;
+  gap: 48px;
+  max-width: 720px;
+  box-sizing: content-box;
+  padding: 0 var(--pad);
+}
+
+.settings h2 {
+  margin-bottom: 6px;
+  font-size: 1.4rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.settings-note {
+  max-width: 36em;
+  margin-bottom: 8px;
+  color: var(--soft);
+}
+
+.setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 76px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.setting:last-child {
+  border-bottom: 0;
+}
+
+label.setting {
+  cursor: pointer;
+}
+
+.setting h3,
+.setting b {
+  display: block;
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.setting p,
+.setting b + span {
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.switch {
+  position: relative;
+  flex: none;
+  width: 54px;
+  height: 32px;
+  margin: 0;
+  border-radius: 16px;
+  appearance: none;
+  background: rgb(255 255 255 / 0.26);
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.switch::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--white);
+  transition: translate 0.2s var(--ease);
+}
+
+.switch:checked {
+  background: var(--red);
+}
+
+.switch:checked::before {
+  translate: 22px 0;
+}
+
+/* ---------- Nothing there, and nothing chosen ---------- */
+
+.missing {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 18px;
+  min-height: 84vh;
+  padding: var(--header-h) var(--pad) 0;
+}
+
+.missing h1 {
+  font-size: clamp(4rem, 15vw, 15rem);
+  line-height: 0.84;
+  text-transform: uppercase;
+}
+
+.missing p {
+  max-width: 32em;
+  color: var(--soft);
+  font-size: 1.1rem;
+}
+
+.surprise {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 28px;
+  margin-top: clamp(40px, 5vw, 72px);
+  padding: 0 var(--pad);
+}
+
+.surprise h2 {
+  font-size: clamp(1.9rem, 3.4vw, 3.2rem);
+  font-weight: 850;
+  font-stretch: 66%;
+  line-height: 1;
+}
+
+.surprise p {
+  flex: 1 1 16em;
+  color: var(--soft);
+}
+
+/* ---------- Small dialogs ---------- */
+
+.popup {
+  width: min(480px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 22px 24px 26px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 30px 90px rgb(0 0 0 / 0.8);
+  color: var(--white);
+}
+
+.popup::backdrop,
+.trailer::backdrop {
+  background: rgb(0 0 0 / 0.78);
+}
+
+.popup[open],
+.popup[open]::backdrop,
+.trailer[open],
+.trailer[open]::backdrop {
+  animation: fade-in 0.18s linear;
+}
+
+.popup-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.popup-head h2 {
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+
+.profile-form {
+  display: grid;
+  gap: 22px;
+}
+
+.profile-form-top {
+  display: flex;
+  align-items: flex-end;
+  gap: 18px;
+}
+
+.profile-form-art .gel {
+  width: 92px;
+  font-size: 4.4rem;
+}
+
+.field {
+  flex: 1;
+  display: grid;
+  gap: 6px;
+  color: var(--soft);
+  font-size: 0.92rem;
+}
+
+.field input {
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  padding: 0 14px;
+  border: 1px solid rgb(255 255 255 / 0.35);
+  border-radius: var(--radius);
+  background: rgb(0 0 0 / 0.4);
+  color: var(--white);
+  font-size: 1.05rem;
+}
+
+.swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  border: 0;
+}
+
+.swatches legend {
+  margin-bottom: 8px;
+  padding: 0;
+  color: var(--soft);
+  font-size: 0.92rem;
+}
+
+.swatch {
+  position: relative;
+  cursor: pointer;
+}
+
+.swatch input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.swatch .gel {
+  width: 44px;
+}
+
+.swatch input:checked + .gel {
+  outline: 2px solid var(--white);
+  outline-offset: 3px;
+}
+
+.swatch input:focus-visible + .gel {
+  outline: 3px solid var(--white);
+  outline-offset: 3px;
+}
+
+.shortcuts {
+  display: grid;
+  gap: 24px;
+}
+
+.shortcuts h3 {
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 0.92rem;
+  font-weight: 500;
+}
+
+.shortcuts dl {
+  display: grid;
+  gap: 8px;
+}
+
+.shortcuts div {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.shortcuts dt {
+  display: flex;
+  gap: 5px;
+  width: 148px;
+}
+
+.shortcuts kbd {
+  min-width: 30px;
+  padding: 4px 8px;
+  border-radius: var(--radius);
+  background: rgb(255 255 255 / 0.12);
+  font: inherit;
+  font-size: 0.86rem;
+  font-weight: 650;
+  line-height: 1.35;
+  text-align: center;
+}
+
+/* ---------- Phone ---------- */
+
+@media (max-width: 900px) {
+  .feed-item--ranked {
+    grid-template-columns: 90px minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .feed-overview {
+    -webkit-line-clamp: 3;
+  }
+
+  .feed-text .btn {
+    min-height: 42px;
+    padding: 0 16px;
+    font-size: 1rem;
+  }
+}
+
+@media (max-width: 720px) {
+  .page-head {
+    padding-top: calc(var(--header-h) + 20px);
+  }
+
+  .tools {
+    flex-wrap: nowrap;
+    margin: 18px calc(var(--pad) * -1) 0;
+    padding: 4px var(--pad);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .tools .chips,
+  .search-section > .chips {
+    flex-wrap: nowrap;
+  }
+
+  .search-section > .chips {
+    overflow-x: auto;
+    padding-block: 4px;
+    margin-block: -4px;
+    scrollbar-width: none;
+  }
+
+  /* Title and sorting on one line, genres below. */
+  .subhead {
+    flex-wrap: wrap;
+    align-content: flex-start;
+    justify-content: space-between;
+    gap: 0;
+    padding-bottom: 0;
+  }
+
+  .subhead .chips {
+    order: 1;
+    flex: 0 0 calc(100% + var(--pad) * 2);
+    margin: 2px calc(var(--pad) * -1) 0;
+    padding: 6px var(--pad);
+  }
+
+  .subhead .chips.chips {
+    mask-image: none;
+  }
+
+  .hero[hidden] + .content--grid > .grid-head:first-child,
+  .hero[hidden] + .content--grid > .empty-state:first-child {
+    padding-top: calc(var(--header-h) + var(--subhead-h) + 16px);
+  }
+
+  .content--grid > .grid-head:first-child {
+    padding-top: 20px;
+  }
+
+  .feed-item,
+  .feed-item--ranked {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .feed-art {
+    margin: 0 calc(var(--pad) * -1);
+    border-radius: 0;
+  }
+
+  /* The numeral stands on the lower edge of the picture. */
+  .feed-item--ranked :is(.feed-art, .feed-rank) {
+    grid-area: 1 / 1;
+  }
+
+  .feed-rank {
+    justify-self: start;
+    z-index: 2;
+    margin: 0 0 2px calc(var(--pad) * -0.2);
+    font-size: 9.4rem;
+  }
+
+  .feed-text .actions .btn {
+    flex: 1;
+    padding: 0 12px;
+  }
+
+  .gate-tiles {
+    max-width: 330px;
+  }
+
+  .gate-tile {
+    width: 132px;
+  }
+
+  .shortcuts dt {
+    width: 128px;
+  }
+}
