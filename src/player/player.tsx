@@ -1,10 +1,14 @@
 import Hls from "hls.js";
-import type { MediaType, TitleDetail, TitleSummary, WatchResponse, WatchStream } from "../shared/types";
-import { explain, fetchTitle, fetchWatch, isAbort, loadedTitle } from "./api";
-import { cardMarkup } from "./cards";
-import { findTitle, remember, similarTo } from "./catalog";
-import { boardFor, boardMarkup, type BoardView } from "./episodes";
-import { icons } from "./icons";
+import type { MediaType, TitleDetail, TitleSummary, WatchResponse, WatchStream } from "../../shared/types";
+import { explain, fetchTitle, fetchWatch, isAbort, loadedTitle } from "../core/api";
+import type { ReactNode } from "react";
+import { Card, keyOf } from "../components/Cards";
+import { Icon, TitleArt } from "../components/Title";
+import { renderInto } from "../components/render";
+import { PlayerShell, type PlayerView, PANELS, OFFLINE } from "./PlayerShell";
+import { findTitle, remember, similarTo } from "../core/catalog";
+import { boardFor, Board, type BoardView } from "../components/episodes";
+
 import {
   nextEpisode,
   partProgress,
@@ -15,10 +19,10 @@ import {
   SUBTITLE_SIZES,
   type Episode,
   type SubtitleSize,
-} from "./store";
+} from "../core/store";
 import { connectSubtitles, type Subtitles } from "./subtitles";
 import { closest, playbackOrder, trackNames, type Track } from "./tracks";
-import { attrs, escapeHtml, imgUrl, plural, titleArtMarkup } from "./ui";
+import { imgUrl, plural } from "../components/ui";
 
 /** The full-screen player: finds the streams of a title and plays the best one that works. */
 
@@ -60,11 +64,6 @@ const SIZE_NAMES: Record<SubtitleSize, string> = { small: "Small", medium: "Medi
 /** Episodes that may follow each other untouched before we ask. */
 const UNATTENDED_LIMIT = 3;
 
-const PANELS = {
-  episodes: "Episodes",
-  languages: "Audio and subtitles",
-  options: "Speed and source",
-} as const;
 type Panel = keyof typeof PANELS;
 
 /** What only Safari has: a list of the sound tracks, and on iPhones full screen for the video alone. */
@@ -94,67 +93,22 @@ function spokenTime(seconds: number): string {
     .join(" ");
 }
 
-function volumeIcon(level: number): string {
-  return level === 0 ? icons.volumeOff : level < 0.5 ? icons.volumeLow : icons.volumeHigh;
+function volumeIcon(level: number): ReactNode {
+  return level === 0 ? (
+    <Icon name="volumeOff" />
+  ) : level < 0.5 ? (
+    <Icon name="volumeLow" />
+  ) : (
+    <Icon name="volumeHigh" />
+  );
 }
-
-function control(action: string, label: string, icon: string, extra: Record<string, string | boolean> = {}): string {
-  return `<button ${attrs({ class: "control", type: "button", "data-do": action, "aria-label": label, title: label, ...extra })}>${icon}</button>`;
-}
-
-const panelHead = (name: Panel): string =>
-  `<div class="panel-head"><h3>${PANELS[name]}</h3>${control("close-panel", "Close", icons.close)}</div>`;
-
-const OFFLINE = "You’re offline. Playback goes on by itself once you’re connected again.";
-
-const shellMarkup = `
-  <div class="player" role="dialog" aria-modal="true" aria-label="Player" tabindex="-1">
-    <video class="player-video" playsinline></video>
-    <div class="player-curtain" data-el="curtain">
-      <div class="player-art" data-el="art"></div>
-      <div class="spinner" data-el="searching" aria-hidden="true"></div>
-      <div class="player-message" data-el="message" role="status"></div>
-    </div>
-    <div class="player-subtitles player-subtitles--top" data-el="subtitlesTop"></div>
-    <div class="player-subtitles" data-el="subtitles"></div>
-    <div class="player-tap" data-el="tap"></div>
-    <div class="player-bezel" data-el="bezel" aria-hidden="true"></div>
-    <div class="spinner player-buffering" aria-hidden="true"></div>
-    <p class="player-offline">${OFFLINE}</p>
-    <div class="player-rest" data-el="rest"></div>
-    <div class="player-top">
-      ${control("exit", "Back", icons.back)}
-      <div class="player-heading"><h2 data-el="title"></h2><p data-el="sub"></p></div>
-    </div>
-    <div class="player-bottom">
-      <div class="player-scrub">
-        <output class="player-tip" data-el="tip" hidden></output>
-        <input class="player-seek" data-el="seek" type="range" min="0" max="1" step="any" value="0" aria-label="Position">
-        <span class="player-time" data-el="time">0:00</span>
-      </div>
-      <div class="player-controls">
-        ${control("toggle", "Play", icons.play, { "data-el": "toggle" })}
-        ${control("back", "Back 10 seconds", icons.back10)}
-        ${control("forward", "Forward 10 seconds", icons.forward10)}
-        <div class="player-volume">
-          ${control("mute", "Mute", icons.volumeHigh, { "data-el": "mute" })}
-          <input data-el="volume" type="range" min="0" max="1" step="0.01" aria-label="Volume">
-        </div>
-        <span class="player-gap"></span>
-        ${control("next", "Next episode", icons.next, { "data-el": "nextButton", hidden: true })}
-        ${control("episodes", PANELS.episodes, icons.episodes, { "data-el": "episodesButton", hidden: true, "aria-expanded": "false" })}
-        ${control("languages", PANELS.languages, icons.subtitles, { "data-el": "languagesButton", hidden: true, "aria-expanded": "false" })}
-        ${control("options", PANELS.options, icons.tune, { "data-el": "optionsButton", "aria-expanded": "false" })}
-        ${control("pip", "Picture in picture", icons.pictureInPicture, { "data-el": "pip", hidden: true })}
-        ${control("fullscreen", "Full screen", icons.fullscreen, { "data-el": "fullscreen" })}
-      </div>
-    </div>
-    <div class="player-card" data-el="card" hidden></div>
-    <div class="player-end" data-el="end" hidden></div>
-    <aside class="player-panel" data-el="panel" hidden></aside>
-  </div>`;
 
 export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
+  let view: PlayerView = {};
+  function paint(patch: PlayerView) {
+    view = { ...view, ...patch };
+    renderInto(root, <PlayerShell view={view} />);
+  }
   let request: PlayRequest | null = null;
   let item: TitleSummary | null = null;
   let detail: TitleDetail | null = null;
@@ -216,8 +170,7 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
     return now && detail ? nextEpisode(seasonLengths(detail.seasons), now) : null;
   }
 
-  const episodeText = (episode: Episode): string =>
-    `Season ${episode.season}, Episode ${episode.episode}`;
+  const episodeText = (episode: Episode): string => `Season ${episode.season}, Episode ${episode.episode}`;
 
   function save(): void {
     const media = video();
@@ -244,21 +197,32 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
   function say(text: string, busy = true): void {
     el("curtain").classList.remove("is-hidden");
     el("searching").hidden = !busy;
-    el("message").innerHTML = `<p>${escapeHtml(text)}</p>`;
+    paint({ message: <p>{text}</p> });
   }
 
   function fail(title: string, text: string): void {
     stop();
     el("curtain").classList.remove("is-hidden");
     el("searching").hidden = true;
-    const choose =
-      streams.length > 1
-        ? `<button class="btn btn--secondary" type="button" data-do="options"><span>Choose a source</span></button>`
-        : "";
-    el("message").innerHTML = `
-      <h3>${escapeHtml(title)}</h3>
-      <p>${escapeHtml(text)}</p>
-      <div class="actions"><button class="btn btn--primary" type="button" data-do="retry">${icons.replay}<span>Try again</span></button>${choose}</div>`;
+    paint({
+      message: (
+        <>
+          <h3>{title}</h3>
+          <p>{text}</p>
+          <div className="actions">
+            <button className="btn btn--primary" type="button" data-do="retry">
+              <Icon name="replay" />
+              <span>Try again</span>
+            </button>
+            {streams.length > 1 && (
+              <button className="btn btn--secondary" type="button" data-do="options">
+                <span>Choose a source</span>
+              </button>
+            )}
+          </div>
+        </>
+      ),
+    });
     wake();
   }
 
@@ -277,16 +241,20 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
     player()?.setAttribute("aria-label", name ? `Playing ${name}` : "Player");
     const art = item?.backdropPath ?? item?.posterPath;
     const src = art ? imgUrl(art, "w1280") : "";
-    const image = el("art").querySelector("img");
-    if (src && image?.src !== src) {
-      el("art").innerHTML = `<img src="${escapeHtml(src)}" alt="" draggable="false">`;
-    }
     el("episodesButton").hidden = !(detail && boardFor(detail));
     el("nextButton").hidden = !episodeAfter();
     const shown = detail ?? item;
-    el("rest").innerHTML = shown
-      ? `<p>You’re watching</p>${titleArtMarkup(shown, "p")}${episode ? `<p class="player-rest-episode">${episodeText(episode)}</p>` : ""}<p class="player-rest-text">${escapeHtml(shown.overview)}</p>`
-      : "";
+    paint({
+      art: src ? <img src={src} alt="" draggable={false} /> : null,
+      rest: shown ? (
+        <>
+          <p>You’re watching</p>
+          <TitleArt item={shown} as="p" />
+          {episode && <p className="player-rest-episode">{episodeText(episode)}</p>}
+          <p className="player-rest-text">{shown.overview}</p>
+        </>
+      ) : null,
+    });
     if ("mediaSession" in navigator && item) {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: episode ? `${name}, ${episodeText(episode)}` : name,
@@ -318,10 +286,10 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
   }
 
   /** A brief sign in the middle of the picture for what a key or tap just did. */
-  function bezel(icon: string, side: "left" | "right" | "" = ""): void {
+  function bezel(icon: ReactNode, side: "left" | "right" | "" = ""): void {
     const element = el("bezel");
     element.className = "player-bezel";
-    element.innerHTML = icon;
+    paint({ bezel: icon });
     void element.offsetWidth; // Restart the animation.
     element.classList.add("is-shown");
     if (side) element.classList.add(`player-bezel--${side}`);
@@ -330,10 +298,17 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
   }
 
   /** The same for what a key has set, with the new value. */
-  function showValue(icon: string, value: string): void {
+  function showValue(icon: ReactNode, value: string): void {
     const element = el("bezel");
     element.className = "player-bezel is-value";
-    element.innerHTML = `${icon}<span>${value}</span>`;
+    paint({
+      bezel: (
+        <>
+          {icon}
+          <span>{value}</span>
+        </>
+      ),
+    });
     window.clearTimeout(bezelTimer);
     bezelTimer = window.setTimeout(() => element.classList.remove("is-value"), 900);
   }
@@ -350,7 +325,7 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
     const playing = !media.paused && !media.ended;
     mark("is-playing", playing);
     const button = el("toggle");
-    button.innerHTML = playing ? icons.pause : icons.play;
+    paint({ toggle: playing ? <Icon name="pause" /> : <Icon name="play" /> });
     button.setAttribute("aria-label", playing ? "Pause" : "Play");
     button.title = playing ? "Pause" : "Play";
   }
@@ -397,7 +372,7 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
     range.value = String(level);
     range.style.setProperty("--at", String(level));
     const button = el("mute");
-    button.innerHTML = volumeIcon(level);
+    paint({ mute: volumeIcon(level) });
     button.setAttribute("aria-label", level === 0 ? "Unmute" : "Mute");
     button.title = level === 0 ? "Unmute" : "Mute";
   }
@@ -509,7 +484,13 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
       refused = true;
       setReady();
       el("searching").hidden = true;
-      el("message").innerHTML = `<button class="player-start" type="button" data-do="toggle" aria-label="Play">${icons.play}</button>`;
+      paint({
+        message: (
+          <button className="player-start" type="button" data-do="toggle" aria-label="Play">
+            <Icon name="play" />
+          </button>
+        ),
+      });
     };
 
     /** A source shorter than the place that was saved starts from the beginning. */
@@ -677,7 +658,7 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
     const media = video();
     if (!media || !ready) return;
     seekTo(media.currentTime + seconds);
-    bezel(seconds < 0 ? icons.back10 : icons.forward10, side);
+    bezel(seconds < 0 ? <Icon name="back10" /> : <Icon name="forward10" />, side);
   }
 
   function setVolume(level: number): void {
@@ -802,7 +783,7 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
   function toggleSubtitles(): void {
     if (!subtitles?.tracks().length) return;
     subtitles.toggle();
-    showValue(icons.subtitles, subtitles.chosen() < 0 ? "Off" : "On");
+    showValue(<Icon name="subtitles" />, subtitles.chosen() < 0 ? "Off" : "On");
   }
 
   function setSubtitleSize(size: SubtitleSize): void {
@@ -813,89 +794,192 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
 
   // ---------- Side panel ----------
 
-  function sourcesMarkup(): string {
-    const rows = streams.map((stream, index) => {
-      const active = index === activeIndex;
-      return `<button ${attrs({ class: `source${active ? " is-active" : ""}`, type: "button", "data-stream": index, "aria-pressed": String(active) })}>
-        <span class="quality${stream.quality >= 2160 ? " quality--4k" : ""}">${escapeHtml(stream.qualityLabel)}</span>
-        <span class="source-name"><b>${escapeHtml(stream.provider)}</b><span>${escapeHtml(stream.label)}</span></span>
-        <span class="source-format">${escapeHtml(stream.format.toUpperCase())}</span>
-      </button>`;
-    });
+  function sources() {
     const errors = response?.errors ?? [];
-    const missing = errors.length
-      ? `<details class="source-errors"><summary>${plural(errors.length, "source")} didn’t have it</summary><ul>${errors
-          .slice(0, 20)
-          .map((error) => `<li><b>${escapeHtml(error.source)}</b> ${escapeHtml(error.message)}</li>`)
-          .join("")}</ul></details>`
-      : "";
-    return `
-      <section><h4>Source</h4>${streams.length ? `<p class="panel-note">Best quality first. Switching keeps your place.</p>` : ""}
-      <div class="sources">${rows.join("")}</div>
-      <button class="text-link" type="button" data-do="retry">Look for sources again</button>${missing}</section>`;
+    return (
+      <section>
+        <h4>Source</h4>
+        {streams.length > 0 && <p className="panel-note">Best quality first. Switching keeps your place.</p>}
+        <div className="sources">
+          {streams.map((stream, index) => (
+            <button
+              key={index}
+              className={index === activeIndex ? "source is-active" : "source"}
+              type="button"
+              data-stream={index}
+              aria-pressed={index === activeIndex}
+            >
+              <span className={stream.quality >= 2160 ? "quality quality--4k" : "quality"}>
+                {stream.qualityLabel}
+              </span>
+              <span className="source-name">
+                <b>{stream.provider}</b>
+                <span>{stream.label}</span>
+              </span>
+              <span className="source-format">{stream.format.toUpperCase()}</span>
+            </button>
+          ))}
+        </div>
+        <button className="text-link" type="button" data-do="retry">
+          Look for sources again
+        </button>
+        {errors.length > 0 && (
+          <details className="source-errors">
+            <summary>{plural(errors.length, "source")} didn’t have it</summary>
+            <ul>
+              {errors.slice(0, 20).map((error, i) => (
+                <li key={i}>
+                  <b>{error.source}</b> {error.message}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </section>
+    );
   }
-
-  function qualityMarkup(): string {
+  function quality() {
     const levels = hls?.levels ?? [];
-    if (levels.length < 2) return "";
+    if (levels.length < 2) return null;
     const chosen = hls!.autoLevelEnabled ? -1 : hls!.currentLevel;
     const options = levels
-      .map((level, index) => ({ index, label: level.height ? `${level.height}p` : `${Math.round(level.bitrate / 1000)} kbps` }))
+      .map((level, index) => ({
+        index,
+        label: level.height ? `${level.height}p` : `${Math.round(level.bitrate / 1000)} kbps`,
+      }))
       .reverse();
-    return `<section><h4>Quality</h4><div class="chips">${[{ index: -1, label: "Auto" }, ...options]
-      .map(
-        ({ index, label }) =>
-          `<button class="chip" type="button" data-level="${index}" aria-pressed="${index === chosen}">${label}</button>`,
-      )
-      .join("")}</div></section>`;
-  }
-
-  /** A list to pick one from. */
-  function choicesMarkup(heading: string, key: string, names: [value: number, name: string][], chosen: number): string {
-    const rows = names.map(
-      ([value, name]) =>
-        `<button ${attrs({ class: "choice", type: "button", [`data-${key}`]: value, "aria-pressed": String(value === chosen) })}>${icons.check}<span>${escapeHtml(name)}</span></button>`,
+    return (
+      <section>
+        <h4>Quality</h4>
+        <div className="chips">
+          {[{ index: -1, label: "Auto" }, ...options].map(({ index, label }) => (
+            <button
+              className="chip"
+              key={index}
+              type="button"
+              data-level={index}
+              aria-pressed={index === chosen}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </section>
     );
-    return `<section><h4>${heading}</h4><div class="choices">${rows.join("")}</div></section>`;
   }
-
-  function languagesMarkup(): string {
+  function choices(heading: string, key: string, names: [number, string][], chosen: number) {
+    return (
+      <section>
+        <h4>{heading}</h4>
+        <div className="choices">
+          {names.map(([value, name]) => (
+            <button
+              key={value}
+              className="choice"
+              type="button"
+              {...{ ["data-" + key]: value }}
+              aria-pressed={value === chosen}
+            >
+              <Icon name="check" />
+              <span>{name}</span>
+            </button>
+          ))}
+        </div>
+      </section>
+    );
+  }
+  function languages() {
     const { tracks, chosen } = sound();
     const texts = subtitles?.tracks() ?? [];
     const size = preferences().subtitleSize;
-    return [
-      tracks.length > 1 ? choicesMarkup("Audio", "sound", [...trackNames(tracks).entries()], chosen) : "",
-      texts.length
-        ? `${choicesMarkup("Subtitles", "subtitles", [[-1, "Off"], ...trackNames(texts).entries()], subtitles!.chosen())}
-          <section><h4>Subtitle size</h4><div class="chips">${SUBTITLE_SIZES.map((value) => `<button class="chip" type="button" data-size="${value}" aria-pressed="${value === size}">${SIZE_NAMES[value]}</button>`).join("")}</div></section>`
-        : "",
-    ].join("");
+    return (
+      <>
+        {tracks.length > 1 && choices("Audio", "sound", [...trackNames(tracks).entries()], chosen)}
+        {texts.length > 0 && (
+          <>
+            {choices(
+              "Subtitles",
+              "subtitles",
+              [[-1, "Off"], ...trackNames(texts).entries()],
+              subtitles!.chosen(),
+            )}
+            <section>
+              <h4>Subtitle size</h4>
+              <div className="chips">
+                {SUBTITLE_SIZES.map((value) => (
+                  <button
+                    className="chip"
+                    key={value}
+                    type="button"
+                    data-size={value}
+                    aria-pressed={value === size}
+                  >
+                    {SIZE_NAMES[value]}
+                  </button>
+                ))}
+              </div>
+            </section>
+          </>
+        )}
+      </>
+    );
   }
-
-  function renderPanel(): void {
-    const element = el("panel");
-    // The button that was just pressed is replaced as well; the keyboard stays on it.
-    const stops = (): HTMLElement[] => [...element.querySelectorAll<HTMLElement>("button, select, a, summary")];
-    const at = stops().indexOf(document.activeElement as HTMLElement);
-    fillPanel(element);
-    if (at >= 0) stops()[at]?.focus({ preventScroll: true });
-  }
-
-  function fillPanel(element: HTMLElement): void {
+  function renderPanel() {
+    if (!panel) return;
+    let content: ReactNode;
     if (panel === "episodes" && detail) {
       const now = episodeNow();
       boardView ??= boardFor(detail, now);
-      const board = boardView && boardMarkup(detail, boardView, now && { ...now, label: "Playing" });
-      element.innerHTML = `${panelHead(panel)}${board ?? ""}`;
-    } else if (panel === "languages") {
-      element.innerHTML = `${panelHead(panel)}${languagesMarkup()}`;
-    } else if (panel === "options") {
+      content = boardView && (
+        <Board
+          detail={detail}
+          view={boardView}
+          onViewChange={(next) => {
+            boardView = next;
+            renderPanel();
+          }}
+          mark={now && { ...now, label: "Playing" }}
+        />
+      );
+    } else if (panel === "languages") content = languages();
+    else if (panel === "options") {
       const speed = preferences().speed;
-      element.innerHTML = `${panelHead(panel)}
-        <section><h4>Speed</h4><div class="chips">${SPEEDS.map((value) => `<button class="chip" type="button" data-speed="${value}" aria-pressed="${value === speed}">${value === 1 ? "Normal" : `${value}x`}</button>`).join("")}</div></section>
-        ${qualityMarkup()}
-        ${sourcesMarkup()}`;
+      content = (
+        <>
+          <section>
+            <h4>Speed</h4>
+            <div className="chips">
+              {SPEEDS.map((value) => (
+                <button
+                  key={value}
+                  className="chip"
+                  type="button"
+                  data-speed={value}
+                  aria-pressed={value === speed}
+                >
+                  {value === 1 ? "Normal" : value + "x"}
+                </button>
+              ))}
+            </div>
+          </section>
+          {quality()}
+          {sources()}
+        </>
+      );
     }
+    paint({
+      panel: (
+        <>
+          <div className="panel-head">
+            <h3>{PANELS[panel]}</h3>
+            <button className="control" type="button" data-do="close-panel" aria-label="Close" title="Close">
+              <Icon name="close" />
+            </button>
+          </div>
+          {content}
+        </>
+      ),
+    });
   }
 
   function togglePanel(next: typeof panel): void {
@@ -932,9 +1016,9 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
     if (focused) player()?.focus({ preventScroll: true });
   }
 
-  function openEnd(markup: string): void {
+  function openEnd(children: ReactNode): void {
     const end = el("end");
-    end.innerHTML = `<div class="player-end-inner">${markup}</div>`;
+    paint({ end: <div className="player-end-inner">{children}</div> });
     end.hidden = false;
     mark("is-ended", true);
     end.querySelector<HTMLElement>(".btn")?.focus({ preventScroll: true });
@@ -956,11 +1040,28 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
     }
     const auto = preferences().autoplayNext;
     if (card.hidden) {
-      card.innerHTML = `
-        <span class="player-card-number" aria-hidden="true">${next.episode}</span>
-        <div><p class="player-card-title">Next episode</p><p data-el="countdown"></p>
-        <div class="actions"><button class="btn btn--primary btn--small" type="button" data-do="next">${icons.play}<span>Play now</span></button>
-        <button class="btn btn--secondary btn--small" type="button" data-do="dismiss-card"><span>Watch credits</span></button></div></div>`;
+      paint({
+        card: (
+          <>
+            <span className="player-card-number" aria-hidden="true">
+              {next.episode}
+            </span>
+            <div>
+              <p className="player-card-title">Next episode</p>
+              <p data-el="countdown" />
+              <div className="actions">
+                <button className="btn btn--primary btn--small" type="button" data-do="next">
+                  <Icon name="play" />
+                  <span>Play now</span>
+                </button>
+                <button className="btn btn--secondary btn--small" type="button" data-do="dismiss-card">
+                  <span>Watch credits</span>
+                </button>
+              </div>
+            </div>
+          </>
+        ),
+      });
       card.hidden = false;
     }
     el("countdown").textContent = auto
@@ -971,27 +1072,56 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
   function showEnd(): void {
     const next = episodeAfter();
     const ideas = item ? similarTo(item, 4) : [];
-    const lead = next
-      ? `<button class="btn btn--primary" type="button" data-do="next">${icons.play}<span>Next episode</span></button>`
-      : "";
-    openEnd(`
-      <h3>${next ? "Up next" : "That’s the end"}</h3>
-      <p>${next ? episodeText(next) : escapeHtml(item?.title ?? "")}</p>
-      <div class="actions">${lead}
-        <button class="btn ${next ? "btn--secondary" : "btn--primary"}" type="button" data-do="replay">${icons.replay}<span>Watch again</span></button>
-        <button class="btn btn--secondary" type="button" data-do="exit"><span>Leave player</span></button>
-      </div>
-      ${ideas.length && !next ? `<h4>More like this</h4><ul class="player-ideas">${ideas.map((idea) => `<li>${cardMarkup(idea)}</li>`).join("")}</ul>` : ""}`);
+    openEnd(
+      <>
+        <h3>{next ? "Up next" : "That’s the end"}</h3>
+        <p>{next ? episodeText(next) : item?.title}</p>
+        <div className="actions">
+          {next && (
+            <button className="btn btn--primary" type="button" data-do="next">
+              <Icon name="play" />
+              <span>Next episode</span>
+            </button>
+          )}
+          <button className={next ? "btn btn--secondary" : "btn btn--primary"} type="button" data-do="replay">
+            <Icon name="replay" />
+            <span>Watch again</span>
+          </button>
+          <button className="btn btn--secondary" type="button" data-do="exit">
+            <span>Leave player</span>
+          </button>
+        </div>
+        {ideas.length > 0 && !next && (
+          <>
+            <h4>More like this</h4>
+            <ul className="player-ideas">
+              {ideas.map((idea) => (
+                <li key={keyOf(idea)}>
+                  <Card item={idea} />
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </>,
+    );
   }
-
-  function askStillWatching(next: Episode): void {
-    openEnd(`
-      <h3>Still watching ${escapeHtml(item?.title ?? "this")}?</h3>
-      <p>${episodeText(next)} is next.</p>
-      <div class="actions">
-        <button class="btn btn--primary" type="button" data-do="next">${icons.play}<span>Keep watching</span></button>
-        <button class="btn btn--secondary" type="button" data-do="exit"><span>Leave player</span></button>
-      </div>`);
+  function askStillWatching(next: Episode) {
+    openEnd(
+      <>
+        <h3>Still watching {item?.title ?? "this"}?</h3>
+        <p>{episodeText(next)} is next.</p>
+        <div className="actions">
+          <button className="btn btn--primary" type="button" data-do="next">
+            <Icon name="play" />
+            <span>Keep watching</span>
+          </button>
+          <button className="btn btn--secondary" type="button" data-do="exit">
+            <span>Leave player</span>
+          </button>
+        </div>
+      </>,
+    );
   }
 
   function finish(): void {
@@ -1085,19 +1215,6 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
       hls.currentLevel = Number(level.dataset.level);
       renderPanel();
     }
-    const page = target.closest<HTMLElement>('[data-action="board-page"]');
-    if (page && boardView) {
-      boardView = { ...boardView, page: Number(page.dataset.page) };
-      renderPanel();
-    }
-  });
-
-  root.addEventListener("change", (event) => {
-    const select = event.target as HTMLSelectElement;
-    if (select.dataset.change === "season") {
-      boardView = { season: Number(select.value), page: 0 };
-      renderPanel();
-    }
   });
 
   for (const type of ["pointermove", "pointerdown", "focusin"] as const) {
@@ -1137,7 +1254,7 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
         return;
       }
       if (!ready) return;
-      bezel(video()?.paused ? icons.play : icons.pause);
+      bezel(video()?.paused ? <Icon name="play" /> : <Icon name="pause" />);
       toggle();
     });
     tap.addEventListener("dblclick", () => {
@@ -1279,7 +1396,7 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
   document.addEventListener("fullscreenchange", () => {
     if (!isOpen()) return;
     const full = Boolean(document.fullscreenElement);
-    el("fullscreen").innerHTML = full ? icons.fullscreenExit : icons.fullscreen;
+    paint({ fullscreen: full ? <Icon name="fullscreenExit" /> : <Icon name="fullscreen" /> });
     el("fullscreen").setAttribute("aria-label", full ? "Exit full screen" : "Full screen");
     el("fullscreen").title = full ? "Exit full screen" : "Full screen";
     if (!full) wentFullscreen = false;
@@ -1298,7 +1415,8 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
   });
 
   function mount(): void {
-    root.innerHTML = shellMarkup;
+    view = {};
+    paint({});
     connectPicture();
     const media = video()!;
     const { volume, muted, subtitleSize } = preferences();
@@ -1339,7 +1457,8 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
       if (wentFullscreen && document.fullscreenElement) document.exitFullscreen().catch(() => {});
       wentFullscreen = false;
       stop();
-      root.innerHTML = "";
+      renderInto(root, null);
+      view = {};
       request = item = detail = response = null;
       streams = [];
       panel = subtitles = null;

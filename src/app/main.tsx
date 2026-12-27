@@ -1,49 +1,29 @@
-import type { MediaType, TitleSummary } from "../shared/types";
+import type { MediaType, TitleSummary } from "../../shared/types";
 import { keepLogoReadable, lightPage, NEUTRAL, shine } from "./ambient";
-import { explain, fetchHome, fetchSearch, isAbort, loadedTitle } from "./api";
-import { gridSkeleton, rowMarkup, rowsSkeleton } from "./cards";
+import { explain, fetchHome, fetchSearch, isAbort, loadedTitle } from "../core/api";
+import { createRoot } from "react-dom/client";
+import { App, type AppProps } from "./App";
+import { typeNames } from "../components/Page";
+import { pageView } from "./pageView";
+import type { SearchState } from "../pages/Search";
+import { Icon } from "../components/Title";
+import { renderInto } from "../components/render";
 import {
-  allTitles,
-  browseRows,
   currentHome,
-  featured,
   findRow,
   findTitle,
-  homeRows,
   newReleases,
-  ofType,
   remember,
   setHome,
   surprise,
   topTen,
-  type PageRow,
-} from "./catalog";
-import { createDialog } from "./dialog";
-import { createHero } from "./hero";
-import { icons } from "./icons";
+} from "../core/catalog";
+import { createDialog } from "../overlays/dialog";
+
 import { moveFocus } from "./keyboard";
-import {
-  browseGrid,
-  browseTitle,
-  feedPage,
-  gelMarkup,
-  listPage,
-  notFoundPage,
-  noticeMarkup,
-  pageHead,
-  profileMenuMarkup,
-  profilesPage,
-  rowPage,
-  rowPageSkeleton,
-  searchPage,
-  settingsPage,
-  subheadMarkup,
-  surpriseMarkup,
-  type SearchState,
-} from "./pages";
-import type { Player } from "./player";
-import { openProfileEditor, openShortcuts } from "./popups";
-import { createPreview } from "./preview";
+import type { Player } from "../player/player";
+import { openProfileEditor, openShortcuts } from "../overlays/popups";
+import { createPreview } from "../overlays/preview";
 import {
   browsePath,
   createRouter,
@@ -57,7 +37,7 @@ import {
   type Page,
   type Route,
   type SortId,
-} from "./router";
+} from "../core/router";
 import {
   activeProfile,
   clearData,
@@ -74,27 +54,19 @@ import {
   restoreProgress,
   resumePoint,
   selectProfile,
-  setPreferences,
   toggleList,
   type Gel,
   type Rating,
-} from "./store";
-import { closeTrailer, openTrailer } from "./trailer";
+} from "../core/store";
+import { closeTrailer, openTrailer } from "../overlays/trailer";
 import { transition } from "./transition";
-import {
-  emptyMarkup,
-  episodeCode,
-  errorMarkup,
-  escapeHtml,
-  markArtSeen,
-  parseMarkup,
-  syncButtons,
-} from "./ui";
+import { episodeCode, markArtSeen } from "../components/ui";
 
 const find = <T extends HTMLElement = HTMLElement>(selector: string): T =>
   document.querySelector<T>(selector)!;
 
 const appEl = find("#app");
+renderInto(appEl, <App layout="grid" />);
 const headerEl = find("#site-header");
 const mainEl = find("#main");
 const subheadEl = find("#subhead");
@@ -106,13 +78,14 @@ const menuEl = find("#profile-menu");
 const searchForm = find<HTMLFormElement>("#search-form");
 const searchInput = find<HTMLInputElement>("#search-input");
 const searchToggle = find<HTMLButtonElement>("#search-toggle");
-const navLinks = Array.from(document.querySelectorAll<HTMLAnchorElement>(".main-nav a"));
 
-const hero = createHero(find("#hero"));
 const dialog = createDialog(dialogRoot, { onSettled: updateTitle });
 const preview = createPreview(mainEl, {
   onClose: () => {
-    if (rowsStale) refreshRows();
+    if (rowsStale) {
+      rowsStale = false;
+      commitPage();
+    }
   },
 });
 
@@ -143,7 +116,7 @@ let player: Player | null = null;
 let playerLoading: Promise<Player> | null = null;
 
 function loadPlayer(): Promise<Player> {
-  playerLoading ??= import("./player").then(({ createPlayer }) => {
+  playerLoading ??= import("../player/player").then(({ createPlayer }) => {
     player = createPlayer(playerRoot, {
       onEpisode: ({ season, episode }) => {
         const overlay = router.route().overlay;
@@ -167,11 +140,21 @@ function loadPlayer(): Promise<Player> {
 const playing = (): boolean => playerRoot.childElementCount > 0;
 
 /** Stands in for the player until its code has arrived. */
-const waitMarkup = `
-  <div class="player-wait" role="dialog" aria-modal="true" aria-label="Player" aria-busy="true" tabindex="-1">
-    <button class="control" type="button" data-action="leave-player" aria-label="Back" title="Back">${icons.back}</button>
-    <div class="spinner" aria-hidden="true"></div>
-  </div>`;
+const waitingPlayer = (
+  <div
+    className="player-wait"
+    role="dialog"
+    aria-modal="true"
+    aria-label="Player"
+    aria-busy="true"
+    tabIndex={-1}
+  >
+    <button className="control" type="button" data-action="leave-player" aria-label="Back" title="Back">
+      <Icon name="back" />
+    </button>
+    <div className="spinner" aria-hidden="true"></div>
+  </div>
+);
 
 const waiting = (): HTMLElement | null => playerRoot.querySelector(".player-wait");
 
@@ -191,7 +174,9 @@ function syncLayers(covered = playing() || dialog.isOpen()): void {
 
 /** Tells the stylesheet how much room a scrollbar takes: nothing where it floats over the page. */
 function watchScrollbar(): void {
-  const probe = parseMarkup(`<div class="scrollbar-probe" aria-hidden="true"></div>`);
+  const probe = document.createElement("div");
+  probe.className = "scrollbar-probe";
+  probe.setAttribute("aria-hidden", "true");
   document.body.append(probe);
   new ResizeObserver(([entry]) => {
     const width = probe.offsetWidth - entry!.contentRect.width;
@@ -199,20 +184,29 @@ function watchScrollbar(): void {
   }).observe(probe);
 }
 
+const toast = createRoot(toastEl);
 let toastTimer: number | undefined;
-
 function showToast(message: string, action?: { label: string; run: () => void }): void {
-  toastEl.innerHTML = `<span>${escapeHtml(message)}</span>${action ? `<button type="button">${escapeHtml(action.label)}</button>` : ""}`;
-  toastEl.querySelector("button")?.addEventListener("click", () => {
-    toastEl.classList.remove("is-visible");
-    action?.run();
-  });
+  const hide = () => toastEl.classList.remove("is-visible");
+  toast.render(
+    <>
+      <span>{message}</span>
+      {action && (
+        <button
+          type="button"
+          onClick={() => {
+            hide();
+            action.run();
+          }}
+        >
+          {action.label}
+        </button>
+      )}
+    </>,
+  );
   toastEl.classList.add("is-visible");
   window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(
-    () => toastEl.classList.remove("is-visible"),
-    action ? 6000 : 2800,
-  );
+  toastTimer = window.setTimeout(hide, action ? 6000 : 2800);
 }
 
 function closeMenu(): void {
@@ -227,26 +221,12 @@ function updateHeader(): void {
   headerEl.classList.toggle("is-scrolled", window.scrollY > 24);
 }
 
-function updateChrome(): void {
-  const current = page();
-  const name =
-    current.name === "browse" ? (current.mediaType === "movie" ? "movies" : "tv") : current.name;
-  for (const link of navLinks) {
-    if (link.dataset.route === name && !asking) link.setAttribute("aria-current", "page");
-    else link.removeAttribute("aria-current");
-  }
-  document.body.dataset.page = asking ? "profiles" : current.name;
-  find("#profile-button").innerHTML = gelMarkup(activeProfile());
-  find("#profile-button").setAttribute("aria-label", `Profile: ${activeProfile().name}`);
-  menuEl.innerHTML = profileMenuMarkup();
-}
-
 function pageTitle(current: Page): string {
   switch (current.name) {
     case "browse":
       return current.genre
-        ? `${current.genre} ${browseTitle(current.mediaType)}`
-        : browseTitle(current.mediaType);
+        ? `${current.genre} ${typeNames[current.mediaType]}`
+        : typeNames[current.mediaType];
     case "new":
       return "New & Popular";
     case "row":
@@ -281,83 +261,9 @@ function updateTitle(): void {
 
 // ---------- Rows ----------
 
-/** Arrows and page marks only show what there is to scroll to. */
-function updateRowEdges(tracks: Element[]): void {
-  // Measure them all before changing any: the browser would have to lay the page out again for each.
-  const sizes = tracks.map(({ scrollLeft, clientWidth, scrollWidth }) => ({ scrollLeft, clientWidth, scrollWidth }));
-  for (const [nth, track] of tracks.entries()) {
-    const { scrollLeft, clientWidth, scrollWidth } = sizes[nth]!;
-    const wrap = track.parentElement;
-    const marks = track.closest(".row")?.querySelector(".row-pages");
-    if (!wrap || !marks) continue;
-    wrap.toggleAttribute("data-at-start", scrollLeft < 8);
-    wrap.toggleAttribute("data-at-end", scrollLeft + clientWidth > scrollWidth - 8);
-    const pages = clientWidth ? Math.ceil((scrollWidth - 8) / clientWidth) : 0;
-    const count = pages > 1 ? pages : 0;
-    if (marks.childElementCount !== count) marks.innerHTML = "<i></i>".repeat(count);
-    const last = scrollWidth - clientWidth;
-    const at = last > 0 ? Math.round((scrollLeft / last) * (count - 1)) : 0;
-    for (const [index, mark] of Array.from(marks.children).entries()) {
-      mark.classList.toggle("is-current", index === at);
-    }
-  }
-}
-
-/** Reports rows when they are new and when the window changes, once the browser knows their size. */
-const rowSizes = new ResizeObserver((entries) => updateRowEdges(entries.map((entry) => entry.target)));
-
-const rowSource = new WeakMap<Element, string>();
-
-/** Bring the rows up to date, leaving those that didn't change (and their scroll) alone. */
-function renderRows(holder: HTMLElement, rows: PageRow[]): void {
-  const old = new Map(
-    Array.from(holder.children as HTMLCollectionOf<HTMLElement>, (row) => [row.dataset.rowId, row]),
-  );
-  let previous: Element | null = null;
-  for (const row of rows) {
-    const markup = rowMarkup(row);
-    // Pictures that have loaded since are no reason to draw a row again.
-    const source = markup.replaceAll('class="is-loaded" ', "");
-    let element = old.get(row.id);
-    if (!element || rowSource.get(element) !== source) {
-      const fresh = parseMarkup(markup);
-      rowSource.set(fresh, source);
-      rowSizes.observe(fresh.querySelector(".row-track")!);
-      const scrolled = element?.querySelector(".row-track")?.scrollLeft ?? 0;
-      element?.replaceWith(fresh);
-      element = fresh;
-      if (scrolled) {
-        requestAnimationFrame(() => {
-          fresh.querySelector(".row-track")?.scrollTo({ left: scrolled, behavior: "instant" });
-        });
-      }
-    }
-    old.delete(row.id);
-    const place: Element | null = previous ? previous.nextElementSibling : holder.firstElementChild;
-    if (place !== element) {
-      if (previous) previous.after(element);
-      else holder.prepend(element);
-    }
-    previous = element;
-  }
-  for (const gone of old.values()) gone.remove();
-}
-
-function rowsForPage(): PageRow[] | null {
-  const current = page();
-  if (current.name === "home") return homeRows();
-  if (current.name === "browse" && !current.genre && current.sort === "suggested") {
-    return browseRows(current.mediaType);
-  }
-  return null;
-}
-
-/** After a change to lists, ratings or progress. */
-function refreshRows(): void {
+function refreshRows() {
   rowsStale = false;
-  const holder = contentEl.querySelector<HTMLElement>(".rows:not(.rows--loading)");
-  const rows = rowsForPage();
-  if (holder && rows) renderRows(holder, rows);
+  if (contentEl.querySelector(".rows:not(.rows--loading)")) commitPage();
 }
 
 /** Changing a row while its card is previewed would pull the card out from under the mouse. */
@@ -368,68 +274,8 @@ function touchRows(): void {
 
 // ---------- Pages ----------
 
-const noticeForHome = (): string | null => {
-  const home = currentHome();
-  if (home?.notice) return home.notice;
-  if (home?.source === "demo") {
-    return "Demo catalog: add a free TMDB API key (TMDB_READ_TOKEN or TMDB_API_KEY) to load live titles, posters, metadata and watch providers.";
-  }
-  return null;
-};
-
 const artOf = (item: TitleSummary | undefined): string | null =>
   item?.backdropPath ?? item?.posterPath ?? null;
-
-function layout(name: "rows" | "grid", markup: string): void {
-  contentEl.className = `content content--${name}`;
-  contentEl.innerHTML = markup;
-}
-
-/** Shown instead of a page that needs the catalog while there is none. */
-function renderCatalogState(title: string): void {
-  if (homeError) {
-    layout("grid", pageHead(title) + errorMarkup("Couldn’t load the catalog", homeError, "retry-home"));
-  } else {
-    layout("grid", pageHead(title) + gridSkeleton());
-  }
-  lightPage(null);
-}
-
-function renderRowsPage(rows: PageRow[], end = ""): void {
-  layout("rows", `<div class="rows"></div>${end}`);
-  renderRows(contentEl.querySelector<HTMLElement>(".rows")!, rows);
-}
-
-/** The same for pages that open with a hero, in the places everything will have. */
-function renderHeroState(title: string): void {
-  if (homeError) {
-    hero.hide();
-    subheadEl.hidden = true;
-    renderCatalogState(title);
-    return;
-  }
-  hero.reserve();
-  lightPage(null);
-  if (rowsForPage()) layout("rows", rowsSkeleton());
-  else layout("grid", gridSkeleton());
-}
-
-function renderHome(): void {
-  const home = currentHome();
-  if (!home) {
-    renderHeroState("Home");
-    return;
-  }
-  const rows = homeRows();
-  if (home.hero.length) hero.show(home.hero);
-  else hero.hide();
-  if (!rows.length) {
-    layout("grid", pageHead("Home") + emptyMarkup("The catalog is empty", "There’s nothing to show yet. Check back soon."));
-    return;
-  }
-  renderRowsPage(rows, `<h1 class="visually-hidden">Streluxe</h1>${surpriseMarkup()}${noticeMarkup(noticeForHome())}`);
-  if (!home.hero.length) contentEl.className = "content content--grid content--bare";
-}
 
 /** Keep the genre bar where it was, unless the current genre would be out of sight. */
 function settleGenres(scrolled: number): void {
@@ -451,25 +297,6 @@ function updateGenres(): void {
   bar.toggleAttribute("data-after", bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 8);
 }
 
-function renderBrowse(current: Extract<Page, { name: "browse" }>): void {
-  const { mediaType, genre, sort } = current;
-  const items = ofType(allTitles(), mediaType);
-  const scrolled = subheadEl.querySelector(".chips")?.scrollLeft ?? 0;
-  subheadEl.innerHTML = subheadMarkup(mediaType, items, genre, sort);
-  subheadEl.hidden = false;
-  settleGenres(scrolled);
-  if (!currentHome()) {
-    renderHeroState(browseTitle(mediaType));
-    return;
-  }
-  const titles = featured(mediaType, genre);
-  if (titles.length) hero.show(titles);
-  else hero.hide();
-  const rows = rowsForPage();
-  if (rows?.length) renderRowsPage(rows, noticeMarkup(noticeForHome()));
-  else layout("grid", browseGrid(mediaType, items, genre, sort));
-}
-
 /** Whichever title last crossed the middle of the window is lit, and lights the page. */
 const feedLight = new IntersectionObserver(
   (entries) => {
@@ -483,75 +310,30 @@ const feedLight = new IntersectionObserver(
   { rootMargin: "-50% 0px -50% 0px" },
 );
 
-function renderPage(): void {
-  const current = page();
-  preview.close();
-  feedLight.disconnect();
-  if (asking || current.name === "profiles") {
-    subheadEl.hidden = true;
-    hero.hide();
-    shineGel(activeProfile().gel);
-    layout("grid", profilesPage(managing));
-    updateChrome();
-    return;
-  }
-  if (current.name !== "browse") subheadEl.hidden = true;
-  if (current.name !== "browse" && current.name !== "home") hero.hide();
-  switch (current.name) {
-    case "home":
-      renderHome();
-      break;
-    case "browse":
-      renderBrowse(current);
-      break;
-    case "new":
-      if (!currentHome()) {
-        renderCatalogState("New & Popular");
-        break;
-      }
-      layout("grid", feedPage(current.tab));
-      lightPage(artOf((current.tab === "top" ? topTen() : newReleases())[0]));
-      for (const entry of contentEl.querySelectorAll(".feed-item")) feedLight.observe(entry);
-      break;
-    case "row": {
-      const row = findRow(current.id);
-      if (row) {
-        lightPage(artOf(row.items[0]));
-        layout("grid", rowPage(row));
-      } else if (homeLoading) {
-        lightPage(null);
-        layout("grid", rowPageSkeleton());
-      } else if (homeError) {
-        renderCatalogState("Titles");
-      } else {
-        lightPage(null);
-        layout("grid", notFoundPage());
-      }
-      break;
-    }
-    case "my-list":
-      renderList(current);
-      break;
-    case "search":
-      lightPage(artOf(search.results[0]));
-      layout("grid", searchPage(search, current.filter, homeLoading));
-      break;
-    case "settings":
-      shineGel(activeProfile().gel);
-      layout("grid", settingsPage());
-      break;
-    case "not-found":
-      lightPage(null);
-      layout("grid", notFoundPage());
-      break;
-  }
-  updateChrome();
+function commitPage(): AppProps {
+  const current: Page = asking ? { name: "profiles" } : page();
+  const active = current.name === "browse" ? (current.mediaType === "movie" ? "movies" : "tv") : current.name;
+  document.body.dataset.page = current.name;
+  const view = pageView(current, { managing, homeError, homeLoading, search });
+  renderInto(appEl, <App {...view} active={active} />);
+  return view;
 }
 
-function renderList({ filter, sort }: Extract<Page, { name: "my-list" }>): void {
-  const popular = currentHome()?.rows.find((row) => !row.ranked && row.items.length)?.items ?? [];
-  layout("grid", listPage(filter, sort, homeLoading ? null : popular.slice(0, 12)));
-  lightPage(contentEl.querySelector(".card") ? artOf(firstCardTitle()) : null);
+function renderPage(): void {
+  preview.close();
+  feedLight.disconnect();
+  const scrolled = subheadEl.querySelector(".chips")?.scrollLeft ?? 0;
+  const view = commitPage();
+  if (view.subhead) settleGenres(scrolled);
+  if (view.featured?.length) return;
+  const current = page();
+  if (asking || current.name === "profiles" || current.name === "settings") {
+    shineGel(activeProfile().gel);
+  } else if (current.name === "new") {
+    lightPage(artOf((current.tab === "top" ? topTen() : newReleases())[0]));
+    for (const entry of contentEl.querySelectorAll(".feed-item")) feedLight.observe(entry);
+  } else if (current.name === "search") lightPage(artOf(search.results[0]));
+  else lightPage(artOf(firstCardTitle()));
 }
 
 function firstCardTitle(): TitleSummary | undefined {
@@ -763,8 +545,7 @@ function showOverlay(overlay: Overlay | null, arrival: Arrival): void {
   const wasOpen = dialog.isOpen();
   const from = arrival === "pop" ? null : artIn(followed);
   // Opened by its address, there is no page yet to come from.
-  const change: typeof transition =
-    arrival === "load" ? (_kind, update) => update() : transition;
+  const change: typeof transition = arrival === "load" ? (_kind, update) => update() : transition;
   followed = null;
   closeTrailer();
 
@@ -785,13 +566,17 @@ function showOverlay(overlay: Overlay | null, arrival: Arrival): void {
       start(player);
     } else if (player) {
       const ready = player;
-      change("play", () => {
-        preview.close();
-        start(ready);
-      }, { from, to: () => ready.art() });
+      change(
+        "play",
+        () => {
+          preview.close();
+          start(ready);
+        },
+        { from, to: () => ready.art() },
+      );
     } else {
       preview.close();
-      playerRoot.innerHTML = waitMarkup;
+      renderInto(playerRoot, waitingPlayer);
       syncLayers();
       waiting()?.focus({ preventScroll: true });
       loadPlayer().then(start, () => {
@@ -810,7 +595,7 @@ function showOverlay(overlay: Overlay | null, arrival: Arrival): void {
 
   const closePlayer = (): void => {
     player?.close();
-    playerRoot.innerHTML = "";
+    renderInto(playerRoot, null);
   };
 
   if (overlay) {
@@ -824,30 +609,38 @@ function showOverlay(overlay: Overlay | null, arrival: Arrival): void {
       });
       return;
     }
-    change(wasOpen ? "swap" : "open", () => {
-      const animate = !wasOpen && arrival !== "load" && !document.startViewTransition;
-      closePlayer();
-      preview.close();
-      syncLayers(true);
-      dialog.show(overlay.mediaType, overlay.id, { animate });
-    }, { from, to: () => dialog.art() });
+    change(
+      wasOpen ? "swap" : "open",
+      () => {
+        const animate = !wasOpen && arrival !== "load" && !document.startViewTransition;
+        closePlayer();
+        preview.close();
+        syncLayers(true);
+        dialog.show(overlay.mediaType, overlay.id, { animate });
+      },
+      { from, to: () => dialog.art() },
+    );
     return;
   }
 
   if (!wasPlaying && !wasOpen) return;
   const back = trigger;
   trigger = null;
-  change("close", () => {
-    closePlayer();
-    dialog.hide();
-    syncLayers();
-    refreshRows();
-    if (arrival !== "push") (homeFor(back) ?? contentEl).focus({ preventScroll: true });
-  }, {
-    // The artwork only travels when it's in sight and there is a card to go back to.
-    from: back && !wasPlaying && !dialogRoot.firstElementChild?.scrollTop ? dialog.art() : null,
-    to: () => artIn(homeFor(back)),
-  });
+  change(
+    "close",
+    () => {
+      closePlayer();
+      dialog.hide();
+      syncLayers();
+      refreshRows();
+      if (arrival !== "push") (homeFor(back) ?? contentEl).focus({ preventScroll: true });
+    },
+    {
+      // The artwork only travels when it's in sight and there is a card to go back to.
+      from: back && !wasPlaying && !dialogRoot.firstElementChild?.scrollTop ? dialog.art() : null,
+      to: () => artIn(homeFor(back)),
+    },
+  );
 }
 
 /** Refreshing the rows may have replaced the card something was opened from; find its successor. */
@@ -886,7 +679,8 @@ function arrive(route: Route, arrival: Arrival): void {
       if (control) control.focus({ preventScroll: true });
       if (arrival === "pop" || arrival === "load") {
         // A page that has just been opened is at its top already.
-        pendingPosition = positions.get(route.key) ?? (arrival === "pop" ? { y: 0, rows: {}, link: null } : null);
+        pendingPosition =
+          positions.get(route.key) ?? (arrival === "pop" ? { y: 0, rows: {}, link: null } : null);
         restorePosition();
       } else if (!sameKind) {
         pendingPosition = null;
@@ -925,7 +719,6 @@ const summaryFor = (mediaType: MediaType, id: number): TitleSummary | null =>
 
 function changeList(item: TitleSummary, position = 0): boolean {
   const added = toggleList(item, position);
-  syncButtons();
   touchRows();
   if (page().name === "my-list") renderPage();
   return added;
@@ -961,7 +754,6 @@ function rateTitle(button: HTMLElement): void {
   if (!item) return;
   const cleared = ratingOf(mediaType, id) === rating;
   rate(item, cleared ? null : rating);
-  syncButtons();
   touchRows();
   showToast(cleared ? "Rating removed" : RATED[rating]);
 }
@@ -1009,18 +801,7 @@ function openProfile(id: string): void {
   else arrive(router.route(), "load");
 }
 
-function scrollRow(button: HTMLElement): void {
-  const track = button.parentElement?.querySelector<HTMLElement>(".row-track");
-  if (!track) return;
-  const pad = parseFloat(getComputedStyle(track).paddingLeft);
-  track.scrollBy({
-    left: Number(button.dataset.direction) * (track.clientWidth - pad * 2),
-    behavior: "smooth",
-  });
-}
-
 const actions: Record<string, (element: HTMLElement, target: Element) => void> = {
-  "scroll-row": scrollRow,
   "toggle-list": toggleInList,
   rate: rateTitle,
   forget: forgetTitle,
@@ -1064,8 +845,7 @@ const actions: Record<string, (element: HTMLElement, target: Element) => void> =
     managing = element.dataset.managing !== "true";
     redraw('[data-action="manage-profiles"]');
   },
-  "add-profile": () =>
-    openProfileEditor(null, (saved) => redraw(`[data-profile="${saved?.id}"]`)),
+  "add-profile": () => openProfileEditor(null, (saved) => redraw(`[data-profile="${saved?.id}"]`)),
   "edit-profile": (element) => {
     const profile = profiles().find((entry) => entry.id === element.dataset.profile);
     if (profile) {
@@ -1073,13 +853,6 @@ const actions: Record<string, (element: HTMLElement, target: Element) => void> =
     }
   },
   "clear-data": (element) => {
-    // The page says it can't be undone, so ask for a second press.
-    if (!element.dataset.sure) {
-      element.dataset.sure = "true";
-      element.classList.add("btn--danger");
-      element.textContent = "Clear for good";
-      return;
-    }
     clearData(element.dataset.kind as Parameters<typeof clearData>[0]);
     showToast("Cleared");
     redraw();
@@ -1126,9 +899,13 @@ function followLink(event: MouseEvent, link: HTMLAnchorElement): void {
 
 /** Where the mouse or finger went down last. */
 let pressed: EventTarget | null = null;
-document.addEventListener("pointerdown", (event) => {
-  pressed = event.target;
-}, true);
+document.addEventListener(
+  "pointerdown",
+  (event) => {
+    pressed = event.target;
+  },
+  true,
+);
 
 document.addEventListener("click", (event) => {
   const target = event.target as Element;
@@ -1145,9 +922,6 @@ document.addEventListener("click", (event) => {
 document.addEventListener("change", (event) => {
   const control = event.target as HTMLInputElement | HTMLSelectElement;
   const current = page();
-  if (control.dataset.change === "autoplay-next") {
-    setPreferences({ autoplayNext: (control as HTMLInputElement).checked });
-  }
   if (control.dataset.change === "sort") {
     const sort = control.value as SortId;
     refocus = '[data-change="sort"]';
@@ -1228,23 +1002,19 @@ searchForm.addEventListener("submit", (event) => {
   searchInput.blur();
 });
 
-contentEl.addEventListener(
-  "scroll",
-  (event) => {
-    const track = event.target;
-    if (track instanceof HTMLElement && track.classList.contains("row-track")) updateRowEdges([track]);
-  },
-  { capture: true, passive: true },
-);
 subheadEl.addEventListener("scroll", updateGenres, { capture: true, passive: true });
 // A plain mouse wheel has no other way to reach the genres at the end of the bar.
-subheadEl.addEventListener("wheel", (event) => {
-  const bar = (event.target as Element).closest<HTMLElement>(".chips");
-  if (!bar || event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
-  if (!bar.hasAttribute(event.deltaY > 0 ? "data-after" : "data-before")) return;
-  event.preventDefault();
-  bar.scrollLeft += event.deltaY;
-}, { passive: false });
+subheadEl.addEventListener(
+  "wheel",
+  (event) => {
+    const bar = (event.target as Element).closest<HTMLElement>(".chips");
+    if (!bar || event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+    if (!bar.hasAttribute(event.deltaY > 0 ? "data-after" : "data-before")) return;
+    event.preventDefault();
+    bar.scrollLeft += event.deltaY;
+  },
+  { passive: false },
+);
 window.addEventListener("resize", updateGenres);
 window.addEventListener("scroll", updateHeader, { passive: true });
 
@@ -1309,8 +1079,7 @@ document.addEventListener("visibilitychange", () => {
     .then((home) => {
       setHome(home);
       if (page().name === "home" && !asking) {
-        if (home.hero.length) hero.show(home.hero);
-        refreshRows();
+        renderPage();
       }
     })
     .catch(() => {
@@ -1320,11 +1089,8 @@ document.addEventListener("visibilitychange", () => {
 
 // The same list, history and profiles are shared by every open tab.
 onStoreChange(() => {
-  updateChrome();
-  hero.refresh();
-  syncButtons();
-  touchRows();
-  if (page().name === "my-list") renderPage();
+  if (preview.isOpen()) rowsStale = true;
+  else commitPage();
 });
 
 watchScrollbar();

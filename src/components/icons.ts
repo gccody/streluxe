@@ -1,22 +1,10 @@
 /** Icon set: 24px grid, filled shapes, drawn in the current text colour. */
 
-function svg(body: string, size: number): string {
-  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">${body}</svg>`;
+function shape(path: string, size = 22) {
+  return { path, size };
 }
 
-function shape(path: string, size = 22): string {
-  return svg(`<path fill="currentColor" fill-rule="evenodd" d="${path}"/>`, size);
-}
-
-/** A circular arrow with the number of seconds it jumps set inside it. */
-function jump(path: string): string {
-  return svg(
-    `<path fill="currentColor" d="${path}"/><text x="12" y="16.1" fill="currentColor" font-size="7.6" font-weight="800" text-anchor="middle">10</text>`,
-    30,
-  );
-}
-
-export const icons = {
+export const shapes = {
   play: shape("M8 5v14l11-7z"),
   pause: shape("M6 19h4V5H6zm8-14v14h4V5z"),
   info: shape(
@@ -35,10 +23,7 @@ export const icons = {
   search: shape(
     "M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 13 15.2l.3.3v.8l5 5 1.5-1.5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z",
   ),
-  star: shape(
-    "M12 17.3 18.2 21l-1.6-7L22 9.2l-7.2-.6L12 2 9.2 8.6 2 9.2 7.5 14l-1.7 7z",
-    15,
-  ),
+  star: shape("M12 17.3 18.2 21l-1.6-7L22 9.2l-7.2-.6L12 2 9.2 8.6 2 9.2 7.5 14l-1.7 7z", 15),
   thumbUp: shape(
     "M9 21h9c.8 0 1.5-.5 1.8-1.2l3-7.1c.1-.2.2-.5.2-.7v-2a2 2 0 0 0-2-2h-6.3l.9-4.6v-.3c0-.4-.2-.8-.4-1.1L14.2 1 7.6 7.6C7.2 8 7 8.5 7 9v10c0 1.1.9 2 2 2zM9 9l4.3-4.3L12 10h9v2l-3 7H9zM1 9h4v12H1z",
   ),
@@ -74,8 +59,9 @@ export const icons = {
     "M19 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zM7.5 18a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm0-9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm4.5 4.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm4.5 4.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm0-9a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z",
   ),
   // Player
-  back10: jump("M12 5V1L7 6l5 5V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z"),
-  forward10: jump("M12 5V1l5 5-5 5V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z"),
+  back10: shape("M12 5V1L7 6l5 5V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z", 30),
+  forward10: shape("M12 5V1l5 5-5 5V7a6 6 0 1 0 6 6h2a8 8 0 1 1-8-8z", 30),
+
   volumeHigh: shape(
     "M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z",
     28,
@@ -86,10 +72,7 @@ export const icons = {
     28,
   ),
   fullscreen: shape("M7 14H5v5h5v-2H7zm-2-4h2V7h3V5H5zm12 7h-3v2h5v-5h-2zM14 5v2h3v3h2V5z", 30),
-  fullscreenExit: shape(
-    "M5 16h3v3h2v-5H5zm3-8H5v2h5V5H8zm6 11h2v-3h3v-2h-5zm2-11V5h-2v5h5V8z",
-    30,
-  ),
+  fullscreenExit: shape("M5 16h3v3h2v-5H5zm3-8H5v2h5V5H8zm6 11h2v-3h3v-2h-5zm2-11V5h-2v5h5V8z", 30),
   pictureInPicture: shape(
     "M19 11h-8v6h8zm4 8V5a2 2 0 0 0-2-2H3a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h18a2 2 0 0 0 2-2zm-2 0H3V5h18z",
     26,

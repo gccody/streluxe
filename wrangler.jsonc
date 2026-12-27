@@ -2,6 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "streluxe",
   "main": "worker/index.ts",
+  "build": { "command": "bun run build", "watch_dir": ["src", "assets", "shared", "scripts/build.ts"] },
   "compatibility_date": "2026-12-25",
   "assets": {
     "directory": "./dist",

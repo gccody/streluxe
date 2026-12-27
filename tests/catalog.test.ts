@@ -15,8 +15,8 @@ import {
   similarTo,
   sortTitles,
   surprise,
-} from "../src/catalog";
-import { rate, saveProfile, saveProgress, selectProfile, toggleList } from "../src/store";
+} from "../src/core/catalog";
+import { rate, saveProfile, saveProgress, selectProfile, toggleList } from "../src/core/store";
 import { demoDetail, demoHome } from "../worker/demo";
 
 const title = (id: number, name: string, genres: string[], more: Partial<TitleSummary> = {}): TitleSummary => ({

@@ -27,7 +27,7 @@ import {
   selectProfile,
   setPreferences,
   toggleList,
-} from "../src/store";
+} from "../src/core/store";
 
 const title = (id: number, mediaType: "movie" | "tv" = "movie"): TitleSummary => ({
   id,

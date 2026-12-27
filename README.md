@@ -7,8 +7,7 @@
 A fast, Netflix-style movie and TV catalog written in **TypeScript** and built on
 **Cloudflare serverless**: a single Cloudflare Worker serves a small API, the site's static
 frontend (Cloudflare Workers Static Assets), a D1-backed stream metadata store and a signed
-stream proxy. The frontend is bundled with **Bun** and uses no UI framework; the player and
-hls.js are only loaded when someone is about to press Play.
+stream proxy. The **React** frontend is bundled with **Bun**. The player and hls.js are only loaded when someone is about to press Play.
 
 Streluxe uses TMDB for catalog metadata when a free API key is configured (and falls back to a
 curated demo catalog otherwise). When you press **Play**, the Worker resolves streams from the
@@ -79,7 +78,7 @@ through the Worker so the browser can play HLS and direct video with the require
 | Language | TypeScript (strict) |
 | Runtime / package manager / bundler / tests | Bun |
 | Serverless platform | Cloudflare Workers + Static Assets + D1 + Cache API |
-| Frontend | TypeScript + hand-written CSS + hls.js |
+| Frontend | React 19 + TypeScript + hand-written CSS + hls.js |
 | Metadata | TMDB API v3/v4 (optional; demo fallback built in) |
 | Stream sources | 17 default providers + 3 optional browser providers + Ployan/Goojara + index/M3U/static/HTML lists |
 | Local dev tooling | Wrangler |
@@ -94,7 +93,7 @@ bun run dev
 
 `bun run db:migrate:local` creates the D1 schema in the local Wrangler database. `bun run dev`
 builds the frontend into `dist/` and starts Wrangler locally, usually at
-<http://localhost:8787>.
+<http://localhost:8787>. Editing files in `src/`, `shared/` or `assets/` rebuilds the frontend and reloads the browser. Run `bun run check` before submitting changes.
 
 The demo catalog works without a TMDB key, and playback still resolves the demo titles' TMDB ids
 through the sources. For live TMDB catalog data:
@@ -130,7 +129,8 @@ overrides the default region only when Cloudflare does not report the visitor's 
 
 | Command | What it does |
 | --- | --- |
-| `bun run dev` | Build `dist/` and run `wrangler dev` locally |
+| `bun run dev` | Run Wrangler with frontend rebuilds, source maps and live reload |
+| `bun run check` | Type-check, run tests and build production assets |
 | `bun run build` | Bundle the frontend with Bun into hashed files and copy static assets to `dist/` |
 | `bun run db:migrate:local` | Apply D1 migrations to the local database |
 | `bun run db:migrate` | Apply D1 migrations to the remote database |
@@ -157,36 +157,26 @@ worker/
 shared/
   types.ts      Types shared by the Worker and frontend
 src/
-  index.html    App shell (header, hero, content, footer, dialog root, player root, toast)
-  main.ts       Page state, loading, actions and events; ties the other modules together
-  router.ts     Addresses and history, with the title dialog and the player on top of a page
-  store.ts      Profiles, My List, ratings, watch progress, searches, preferences (localStorage)
-  catalog.ts    Known titles, rows, genres, sorting, taste matching and similar titles
-  api.ts        API client, details cache and error messages
-  hero.ts       Slideshow of featured titles
-  cards.ts      Cards, rows, grids and the feed, with their loading placeholders
-  pages.ts      Markup of each page below the header
-  dialog.ts     Title dialog: details, episodes, similar titles, providers and cast
-  episodes.ts   Episode board, shared by the title dialog and the player
-  player.ts     Full-screen player: stream loading, HLS.js/direct playback, controls, panels
-  subtitles.ts  Turns text tracks on and off and draws them
-  tracks.ts     Names for audio and subtitle tracks, and which one fits an earlier choice
-  preview.ts    Hover preview that a card expands into
-  popups.ts     Profile editor and list of keyboard shortcuts
-  trailer.ts    Trailer player
-  keyboard.ts   Arrow keys between cards
-  transition.ts View Transitions between pages, the title dialog and the player
-  ambient.ts    Samples artwork colour for the page glow; keeps dark title logos readable
-  ui.ts         Safe HTML rendering helpers
-  icons.ts      Icons
-  styles/       CSS by area: base, header, hero, rows, pages, dialog, player, motion and contrast
+  index.html    Document metadata, preload hints and mount points
+  app/
+    main.tsx    Browser entry, navigation, focus, search and shared actions
+    App.tsx     Header, page layout, hero and footer
+    pageView.tsx  Maps route and loading state to React components
+    ambient.ts, keyboard.ts, transition.ts  Browser effects
+  core/         Router, API client, catalog selectors and per-profile local storage
+  components/   Reusable cards, rows, title actions, episode board and slideshow
+  pages/        Catalog, search, profiles and settings
+  overlays/     Title details, hover preview, native dialogs and trailers
+  player/       Lazy-loaded player shell, playback controller, subtitles and tracks
+  styles/       CSS by area, imported by styles/index.css
   manifest.webmanifest  Lets the site be installed as an app
 scripts/
   build.ts      Bun.build frontend bundler, hashed file names, cache headers + static file copy
 migrations/
   0001_init.sql D1 schema: streams, resolve_state, list_sources, list_items, list_scans
 tests/
-  *.test.ts     Bun unit/API tests for the Worker, and for the router, store and catalog
+  *.test.ts     Worker, router, store and catalog tests
+  frontend.test.tsx  React rendering and interaction markup tests
 assets/         App icon as SVG and PNG
 assets/fonts/   Archivo variable font (SIL Open Font License), self-hosted
 wrangler.jsonc  Cloudflare Worker + Static Assets + D1 + SPA fallback config

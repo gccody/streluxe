@@ -1,12 +1,13 @@
 import { build, type BuildOutput } from "bun";
-import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 
 const root = resolve(import.meta.dir, "..");
 const src = resolve(root, "src");
 const dist = resolve(root, "dist");
 
-rmSync(dist, { recursive: true, force: true });
+const dev = process.env.STRELUXE_DEV === "1";
+if (!dev) rmSync(dist, { recursive: true, force: true });
 mkdirSync(dist, { recursive: true });
 
 // Built files carry a hash of their content in the name, so browsers can keep
@@ -14,19 +15,19 @@ mkdirSync(dist, { recursive: true });
 const options = {
   outdir: resolve(dist, "static"),
   naming: "[name]-[hash].[ext]",
-  minify: true,
-  sourcemap: "none",
+  minify: !dev,
+  sourcemap: dev ? "inline" : "none",
 } as const;
 
 const [scripts, styles] = await Promise.all([
   build({
     ...options,
-    entrypoints: [resolve(src, "main.ts")],
+    entrypoints: [resolve(src, "app/main.tsx")],
     target: "browser",
     format: "esm",
     // The player and hls.js are only fetched by people who press Play.
     splitting: true,
-    define: { "process.env.NODE_ENV": '"production"' },
+    define: { "process.env.NODE_ENV": dev ? '"development"' : '"production"' },
   }),
   build({
     ...options,
@@ -65,10 +66,21 @@ writeFileSync(resolve(dist, "index.html"), html.replace(MARKER, tags.join("\n   
 cpSync(resolve(src, "manifest.webmanifest"), resolve(dist, "manifest.webmanifest"));
 cpSync(resolve(root, "assets"), resolve(dist, "assets"), { recursive: true });
 
+// Only discard stale development chunks after the new index is in place.
+if (dev) {
+  const current = new Set([...scripts.outputs, ...styles.outputs].map((output) => basename(output.path)));
+  const dir = resolve(dist, "static");
+  for (const file of readdirSync(dir)) {
+    if (!current.has(file) && /\.(css|js)$/.test(file)) rmSync(resolve(dir, file), { force: true });
+  }
+}
+
 const FOREVER = "Cache-Control: public, max-age=31536000, immutable";
 writeFileSync(
   resolve(dist, "_headers"),
-  ["/static/*", `  ${FOREVER}`, "/assets/fonts/*", `  ${FOREVER}`, ""].join("\n"),
+  dev
+    ? "/*\n  Cache-Control: no-store\n"
+    : ["/static/*", `  ${FOREVER}`, "/assets/fonts/*", `  ${FOREVER}`, ""].join("\n"),
 );
 
 for (const output of [...scripts.outputs, ...styles.outputs]) {

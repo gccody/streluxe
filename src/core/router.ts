@@ -1,4 +1,4 @@
-import type { MediaType } from "../shared/types";
+import type { MediaType } from "../../shared/types";
 
 /**
  * URLs. A route is a page, optionally with an overlay (the title dialog or the

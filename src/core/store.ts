@@ -1,5 +1,5 @@
-import type { MediaType, SeasonSummary, TitleSummary } from "../shared/types";
-import type { Track } from "./tracks";
+import type { MediaType, SeasonSummary, TitleSummary } from "../../shared/types";
+import type { Track } from "../player/tracks";
 
 /**
  * Everything Streluxe remembers about a viewer: their list, what they have
@@ -22,6 +22,17 @@ export const MAX_PROFILES = 5;
 const memory = new Map<string, unknown>();
 const listeners = new Set<() => void>();
 
+const subscribers = new Set<() => void>();
+export function subscribe(listener: () => void) {
+  subscribers.add(listener);
+  return () => {
+    subscribers.delete(listener);
+  };
+}
+function notify() {
+  for (const listener of subscribers) listener();
+}
+
 function load<T>(key: string, parse: (raw: unknown) => T): T {
   if (memory.has(key)) return memory.get(key) as T;
   let raw: unknown = null;
@@ -37,6 +48,7 @@ function load<T>(key: string, parse: (raw: unknown) => T): T {
 
 function save(key: string, value: unknown): void {
   memory.set(key, value);
+  notify();
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch {
@@ -51,6 +63,7 @@ function remove(key: string): void {
   } catch {
     // Nothing was stored in the first place.
   }
+  notify();
 }
 
 /** Hear about changes made in another tab. */
@@ -63,6 +76,7 @@ if (typeof window !== "undefined") {
     if (event.key === null) memory.clear();
     else if (event.key.startsWith(PREFIX)) memory.delete(event.key);
     else return;
+    notify();
     for (const listener of listeners) listener();
   });
 }
@@ -122,10 +136,7 @@ export function profiles(): Profile[] {
     const list = Array.isArray(raw) ? raw : [];
     const valid = list.filter(
       (p): p is Profile =>
-        isObject(p) &&
-        typeof p.id === "string" &&
-        typeof p.name === "string" &&
-        GELS.includes(p.gel as Gel),
+        isObject(p) && typeof p.id === "string" && typeof p.name === "string" && GELS.includes(p.gel as Gel),
     );
     return valid.length ? valid : [defaultProfile()];
   });

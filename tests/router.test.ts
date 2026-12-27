@@ -11,7 +11,7 @@ import {
   watchPath,
   type Arrival,
   type Route,
-} from "../src/router";
+} from "../src/core/router";
 
 describe("addresses", () => {
   test("pages", () => {

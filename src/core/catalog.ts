@@ -1,4 +1,4 @@
-import type { CatalogRow, HomeResponse, MediaType, TitleDetail, TitleSummary } from "../shared/types";
+import type { CatalogRow, HomeResponse, MediaType, TitleDetail, TitleSummary } from "../../shared/types";
 import type { SortId, TypeFilter } from "./router";
 import { browsePath } from "./router";
 import {

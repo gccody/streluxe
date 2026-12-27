@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { closest, playbackOrder, trackNames, type Track } from "../src/tracks";
+import { closest, playbackOrder, trackNames, type Track } from "../src/player/tracks";
 
 const track = (label: string, language = ""): Track => ({ label, language });
 

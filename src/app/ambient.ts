@@ -1,4 +1,4 @@
-import { imgUrl } from "./ui";
+import { imgUrl } from "../components/ui";
 
 /**
  * The page is lit by the artwork: we find the strongest colour in a title's

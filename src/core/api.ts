@@ -5,7 +5,7 @@ import type {
   SearchResponse,
   TitleDetail,
   WatchResponse,
-} from "../shared/types";
+} from "../../shared/types";
 import { titleKey } from "./store";
 
 export class RequestError extends Error {

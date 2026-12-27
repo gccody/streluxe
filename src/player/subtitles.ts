@@ -1,4 +1,4 @@
-import { preferences, setPreferences } from "./store";
+import { preferences, setPreferences } from "../core/store";
 import { closest } from "./tracks";
 
 /**

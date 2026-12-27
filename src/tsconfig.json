@@ -8,7 +8,10 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": ["@types/bun"],
     "skipLibCheck": true,
-    "allowImportingTsExtensions": true
+    "allowImportingTsExtensions": true,
+    "jsx": "react-jsx",
+    "noUnusedLocals": true,
+    "noUnusedParameters": true
   },
-  "include": ["./**/*.ts", "../shared/**/*.ts", "../scripts/**/*.ts"]
+  "include": ["./**/*.ts", "./**/*.tsx", "../shared/**/*.ts", "../scripts/**/*.ts", "../tests/**/*.tsx"]
 }
