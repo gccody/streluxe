@@ -22,10 +22,30 @@ struct Source: Record {
 }
 
 public final class PlayerModule: Module {
+  // A foreground transfer may finish during a short trip out of the app.
+  // Release the assertion immediately on completion or system expiration.
+  private var transfer: UIBackgroundTaskIdentifier = .invalid
+
+  @MainActor private func downloading(_ active: Bool) {
+    if active && transfer == .invalid {
+      transfer = UIApplication.shared.beginBackgroundTask(withName: "Finish download") { [weak self] in
+        self?.downloading(false)
+      }
+    } else if !active && transfer != .invalid {
+      UIApplication.shared.endBackgroundTask(transfer)
+      transfer = .invalid
+    }
+  }
+
   public func definition() -> ModuleDefinition {
     Name("StreluxePlayer")
 
     Function("supportsPictureInPicture") { AVPictureInPictureController.isPictureInPictureSupported() }
+    Function("setDownloading") { (active: Bool) -> Bool in
+      DispatchQueue.main.async { self.downloading(active) }
+      return true
+    }
+    OnDestroy { DispatchQueue.main.async { self.downloading(false) } }
 
     View(PlayerView.self) {
       Events(

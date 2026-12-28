@@ -3,7 +3,9 @@ import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import type { SeasonSummary, TitleDetail } from "#shared/types";
 import { plural, runtimeText, timeLeft } from "#web/components/ui";
 import { partProgress, resumePoint, type Episode } from "#web/core/store";
+import { library } from "@/core/library";
 import { color, font, PAD, RADIUS } from "@/theme";
+import { offerDownload } from "./downloads";
 import { useStore } from "./hooks";
 import { Chip, Icon, Progress, T } from "./ui";
 
@@ -33,6 +35,7 @@ export function Episodes({ detail, playing, onPlay }: { detail: TitleDetail; pla
   const pages = Math.ceil(count / PAGE);
   const first = Math.min(view.page, pages - 1) * PAGE + 1;
   const last = Math.min(count, first + PAGE - 1);
+  const downloadable = !playing && !!library();
   return (
     <View style={styles.board}>
       {seasons.length > 1 && (
@@ -46,6 +49,7 @@ export function Episodes({ detail, playing, onPlay }: { detail: TitleDetail; pla
         </ScrollView>
       )}
       <T kind="small" style={styles.facts}>{[plural(count, "episode"), season.airDate?.slice(0, 4)].filter(Boolean).join(", ")}</T>
+      {downloadable && <T kind="small" style={styles.facts}>Hold an episode to download it.</T>}
       {pages > 1 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
           {Array.from({ length: pages }, (_, index) => (
@@ -69,6 +73,8 @@ export function Episodes({ detail, playing, onPlay }: { detail: TitleDetail; pla
             <Pressable
               key={episode} disabled={!!waiting} accessibilityRole="button" accessibilityState={{ disabled: !!waiting, selected: here }}
               accessibilityLabel={`Play season ${season.seasonNumber}, episode ${episode}${note ? ", " + note : ""}`}
+              accessibilityHint={downloadable && !waiting ? "Hold to download" : undefined}
+              onLongPress={downloadable ? () => offerDownload(detail, season.seasonNumber, episode) : undefined}
               onPress={() => onPlay({ season: season.seasonNumber, episode })}
               style={({ pressed }) => [styles.tile, here && styles.here, (pressed || !!waiting) && { opacity: 0.55 }]}
             >

@@ -24,7 +24,14 @@ export async function restoreSession(): Promise<Session | null> {
 
 export const session = (): Session | null => current;
 
+const listeners = new Set<() => void>();
+export function onSessionChange(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
 export async function saveSession(next: Session): Promise<void> {
+  for (const listener of listeners) listener();
   current = next;
   await SecureStore.setItemAsync(KEY, JSON.stringify(next), {
     keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,

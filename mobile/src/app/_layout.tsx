@@ -1,4 +1,5 @@
 import { Downloads } from "@/components/downloads";
+import { syncDownloads } from "@/core/library";
 import { Archivo_400Regular } from "@expo-google-fonts/archivo/400Regular";
 import { Archivo_600SemiBold } from "@expo-google-fonts/archivo/600SemiBold";
 import { Archivo_800ExtraBold } from "@expo-google-fonts/archivo/800ExtraBold";
@@ -54,6 +55,7 @@ export default function Root() {
         return catalog;
       });
       if (!home) return setStage({ name: "signed-out" });
+      syncDownloads();
       setHome(home);
       setStage({ name: "in" });
     } catch (error) {
@@ -89,7 +91,7 @@ export default function Root() {
         : stage.name === "failed" ? (
           <Empty title="Can’t connect" text={stage.message}>
             <Button kind="primary" icon="replay" label="Try again" onPress={enter} />
-            <Downloads/>
+            <Downloads offline />
             <Button label="Sign out" onPress={askToLeave} />
           </Empty>
         ) : choosing ? <ProfileGate />

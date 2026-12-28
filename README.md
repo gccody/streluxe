@@ -276,7 +276,8 @@ docs/stream-sources.md  Full notes on how the configured sources work
 ## Mobile app
 
 [`mobile/`](mobile/README.md) holds an Expo app for iOS and Android. It signs in to your site and has its own mpv-based
-player, for formats phones can't play by themselves, with Picture in Picture.
+player, for formats phones can't play by themselves, with Picture in Picture. Use [Downloads](mobile/README.md#downloads)
+to save direct files, manage transfers and sync progress after offline viewing.
 
 ## Browser tests
 
