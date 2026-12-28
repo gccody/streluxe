@@ -23,6 +23,7 @@ import { createDialog } from "../overlays/dialog";
 
 import { moveFocus } from "./keyboard";
 import type { Player } from "../player/player";
+import { syncNow, unlock, viewer } from "../core/account";
 import { openProfileEditor, openShortcuts } from "../overlays/popups";
 import { createPreview } from "../overlays/preview";
 import {
@@ -41,7 +42,7 @@ import {
 } from "../core/router";
 import {
   activeProfile,
-  clearData,
+  clearData, continueWatching,
   forgetProgress,
   forgetSearch,
   inList,
@@ -792,7 +793,13 @@ async function shareTitle(button: HTMLElement): Promise<void> {
   }
 }
 
-function openProfile(id: string): void {
+async function openProfile(id: string) {
+  if (viewer?.kids) {
+    const field = document.querySelector<HTMLInputElement>("#parent-pin");
+    const pin = viewer.kids===id ? "" : field?.value ?? "";
+    if (field) field.value = "";
+    try { await unlock(id,pin); } catch (error) { return showToast((error as Error).message); }
+  }
   selectProfile(id);
   asking = false;
   managing = false;
@@ -829,6 +836,19 @@ const actions: Record<string, (element: HTMLElement, target: Element) => void> =
   "forget-search": (element) => {
     forgetSearch(element.dataset.query!);
     redraw('[data-action="forget-search"]');
+  },
+  handoff: async () => {
+    try {
+      await syncNow();
+      const last = continueWatching()[0];
+      if (last) router.go(watchPath(last.item.mediaType,last.item.id,last.season,last.episode));
+      else showToast("Nothing to resume yet.");
+    } catch { showToast("Couldn’t check other devices."); }
+  },
+  "play-something": () => {
+    const item = surprise();
+    if (item) router.go(watchPath(item.mediaType,item.id,1,1));
+    else showToast("Nothing new to play yet.");
   },
   surprise: (element) => {
     const item = surprise();

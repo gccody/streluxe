@@ -77,6 +77,7 @@ export interface TitleDetail extends TitleSummary {
   directors?: { id: number; name: string }[];
   recommendations?: TitleSummary[];
   nextAir?: { date: string; season: number; episode: number; name: string };
+  lastAir?: { date: string; season: number; episode: number; name: string };
   tagline: string;
   status: string;
   releaseDate: string | null;

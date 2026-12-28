@@ -94,6 +94,7 @@ interface TmdbDetail extends TmdbTitle {
   recommendations?: TmdbList;
   belongs_to_collection?: { id: number; name: string };
   next_episode_to_air?: { air_date?: string; episode_number: number; season_number: number; name?: string };
+  last_episode_to_air?: { air_date?: string; episode_number: number; season_number: number; name?: string };
   seasons?: TmdbSeason[];
   videos?: { results?: TmdbVideo[] };
   "watch/providers"?: { results?: Record<string, TmdbRegionProviders> };
@@ -381,6 +382,10 @@ export async function tmdbDetail(
     nextAir: raw.next_episode_to_air?.air_date ? {
       date: raw.next_episode_to_air.air_date, season: raw.next_episode_to_air.season_number,
       episode: raw.next_episode_to_air.episode_number, name: raw.next_episode_to_air.name ?? "",
+    } : undefined,
+    lastAir: raw.last_episode_to_air?.air_date ? {
+      date: raw.last_episode_to_air.air_date, season: raw.last_episode_to_air.season_number,
+      episode: raw.last_episode_to_air.episode_number, name: raw.last_episode_to_air.name ?? "",
     } : undefined,
     logoPath: pickLogo(raw.images),
     tagline: raw.tagline ?? "",

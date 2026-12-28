@@ -1,6 +1,7 @@
 import { Monitoring } from "./Monitoring";
 import { useEffect, useState } from "react";
 import { accountRequest, signOut, viewer } from "../core/account";
+import { activeProfile, profiles, readList, titleKey } from "../core/store";
 
 export function Secret({ value, label }: { value: string; label: string }) {
   const [copied, setCopied] = useState(false);
@@ -71,6 +72,37 @@ export function AccountSettings() {
         <button className="btn btn--secondary btn--small" onClick={signOut}>Sign out</button>
       </div>
     </section>
-    {viewer.id === "owner" && <><Members /><Monitoring /></>}
+    <Family/>
+    {viewer.id === "owner" && (!viewer.kids || !!viewer.adult) && <><Members /><Monitoring /></>}
   </>;
+}
+
+
+export function Family() {
+  const [pin,setPin] = useState("");
+  const [child,setChild] = useState(viewer?.kids ?? "");
+  const [error,setError] = useState("");
+  if (!viewer || (viewer.kids && !viewer.adult)) return null;
+  const options = profiles().filter(p=>p.id!==activeProfile().id);
+  async function update(kids:string|null) {
+    try {
+      await accountRequest("family",{kids,pin,allowed:readList().map(t=>titleKey(t.mediaType,t.id))});
+      location.reload();
+    } catch(e) { setError((e as Error).message); }
+  }
+  return <details>
+    <summary>Parental controls</summary>
+    <p className="settings-note">One child profile can play only the titles in a saved copy of your current My List. Apply again to update approved titles. Other profiles require the same parent PIN. Catalog artwork and descriptions remain visible.</p>
+    {!options.length ? <p>Add another profile first.</p> : <div className="personal-tools">
+      <select aria-label="Child profile" value={child} onChange={e=>setChild(e.target.value)}>
+        <option value="">Child profile</option>
+        {options.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+      </select>
+      <input type="password" aria-label="Parent PIN" placeholder={viewer.kids?"Current PIN":"New PIN (4–8 digits)"}
+        inputMode="numeric" autoComplete="off" maxLength={8} value={pin} onChange={e=>setPin(e.target.value)}/>
+      <button className="btn btn--secondary" disabled={!child} onClick={()=>update(child)}>Approve My List ({readList().length})</button>
+      {viewer.kids && <button className="text-link" onClick={()=>update(null)}>Disable controls</button>}
+    </div>}
+    {error && <p role="alert">{error}</p>}
+  </details>;
 }

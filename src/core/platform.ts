@@ -28,7 +28,7 @@ export function onReturn(refresh: () => void, signal?: AbortSignal): void {
 
 export function warnSync(message: string): void {
   const banner = document.getElementById("sync-warning")!;
-  banner.hidden = false;
+  banner.hidden = !message;
   banner.textContent = message;
 }
 
@@ -40,4 +40,20 @@ export function onStorage(changed: (key: string | null) => void): void {
 
 export function signedOut(): void {
   location.replace("/");
+}
+
+export const client = "web";
+// Separate tabs can both be offline. A write in one must never clear another's queue.
+export function journalKeys(prefix:string) {
+  return Object.keys(localStorage).filter(k=>k.startsWith("streluxe:"+prefix+":")).map(k=>k.slice("streluxe:".length));
+}
+export function writerID() { return crypto.randomUUID?.() ?? Date.now().toString(36)+Math.random().toString(36).slice(2); }
+export function deviceRead(key: string) { return localStorage.getItem("streluxe:" + key); }
+export function deviceWrite(key: string, value: string | null) {
+  if (value === null) localStorage.removeItem("streluxe:" + key);
+  else localStorage.setItem("streluxe:" + key, value);
+}
+export function onReconnect(listener: () => void) {
+  window.addEventListener("online", listener);
+  return () => window.removeEventListener("online", listener);
 }

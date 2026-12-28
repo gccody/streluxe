@@ -69,12 +69,13 @@ export function fetchSearch(query: string, signal?: AbortSignal): Promise<Search
  * then again when they are needed, so they are kept for the rest of the visit.
  */
 const loaded = new Map<string, TitleDetail>();
+const expires = new Map<string, number>();
 const loading = new Map<string, Promise<TitleDetail>>();
 
 export function fetchTitle(mediaType: MediaType, id: number): Promise<TitleDetail> {
   const key = titleKey(mediaType, id);
   const known = loaded.get(key);
-  if (known) return Promise.resolve(known);
+  if (known && (expires.get(key) ?? 0)>Date.now()) return Promise.resolve(known);
   const pending = loading.get(key);
   if (pending) return pending;
   const request = getJson<TitleDetail>(`/api/title/${mediaType}/${id}`)
@@ -82,6 +83,7 @@ export function fetchTitle(mediaType: MediaType, id: number): Promise<TitleDetai
       // List endpoints say "Sci-Fi"; keep one name for it everywhere.
       detail.genres = detail.genres.map((genre) => (genre === "Science Fiction" ? "Sci-Fi" : genre));
       loaded.set(key, detail);
+      expires.set(key, Date.now()+3600000);
       return detail;
     })
     .finally(() => loading.delete(key));

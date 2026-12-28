@@ -1,3 +1,5 @@
+import { episodeKey, parseMarkers, prepareNext, skipPoint } from "./episodes";
+import { markers, setMarkers } from "../core/store";
 import { playerShortcuts } from "./shortcuts";
 import { createPlayback } from "./playback";
 import type Hls from "hls.js";
@@ -620,6 +622,24 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
 
   function act(action: string): void {
     switch (action) {
+      case "markers": {
+        if (!request || !playback.ready) return;
+        const key = episodeKey(request);
+        const old = markers(key);
+        const text = prompt("Seconds for this episode or film: intro start, intro end, credits start. Use 0 to disable.",old ? [old.start,old.end,old.credits].join(", ") : "0, 0, 0");
+        if (text === null) return;
+        const value = parseMarkers(text,video()!.duration);
+        if (!value) return host.tell("Enter three times in seconds within this video.");
+        setMarkers(key,value);
+        updateSkip(video()!);
+        return;
+      }
+      case "skip-marker": {
+        const media = video()!;
+        const point = request && skipPoint(request,media.currentTime,media.duration);
+        if (point) seekTo(point.to);
+        return;
+      }
       case "exit":
         return host.onExit();
       case "toggle":
@@ -706,6 +726,13 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
     });
   }
 
+  function updateSkip(media:HTMLVideoElement) {
+    const point = playback.ready && request && skipPoint(request,media.currentTime,media.duration);
+    const button = el("skip-marker");
+    button.hidden = !point;
+    if (point && button.textContent!==point.label) button.textContent=point.label;
+  }
+
   function connectPicture(): void {
     connectGestures({
       el, skip, player, video, wake, mark, bezel, toggle, toggleFullscreen, paintTime, seekTo, setVolume,
@@ -724,9 +751,12 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
       }
     });
     media.addEventListener("timeupdate", () => {
+      if (!player()) return;
+      updateSkip(media);
+      if (request && !cardDismissed && !media.paused) prepareNext(request.id,episodeAfter(),media.duration-media.currentTime);
       if (!scrubbing) paintTime();
       paintCard();
-      if (!media.paused) progress.tick();
+      if (!media.paused) { progress.tick(); playback.stats.tick(); }
     });
     media.addEventListener("progress", () => !scrubbing && paintTime());
     media.addEventListener("durationchange", () => paintTime());
@@ -736,6 +766,7 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
       wake();
     });
     media.addEventListener("pause", () => {
+      playback.stats.pause();
       paintPlaying();
       wake();
       save();

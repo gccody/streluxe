@@ -1,7 +1,7 @@
 import type { WatchResponse, WatchStream } from "../../shared/types";
 import { fetchWatch, type WatchOptions } from "../core/api";
 import { preferences } from "../core/store";
-import { selectStreams } from "./selection";
+import { refreshRanking, selectStreams } from "./selection";
 import type { PlayRequest } from "./player";
 
 function delay(ms: number, signal: AbortSignal) {
@@ -25,9 +25,11 @@ export async function* resolveSources(request: PlayRequest, options: WatchOption
   const network = (navigator as Navigator & { connection?: { downlink?: number; saveData?: boolean } }).connection;
   const ordered = (list: WatchStream[]) => selectStreams(list, audio, bestQuality, {
     canPlay: type => !!media.canPlayType(type),
+    series:mediaType==="tv"?id:undefined,
     downlink: network?.downlink,
     saveData: network?.saveData,
   });
+  if (!bestQuality) refreshRanking();
   const first = await fetchWatch(mediaType, id, { ...options, season, episode, fast: !bestQuality && !audio });
   const streams = ordered(first.streams);
   yield { ...first, streams };

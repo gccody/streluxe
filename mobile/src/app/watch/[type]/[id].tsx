@@ -4,13 +4,15 @@ import * as ScreenOrientation from "expo-screen-orientation";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
-  ActivityIndicator, AppState, BackHandler, Platform, Pressable, StyleSheet, useWindowDimensions, View, type GestureResponderEvent,
+  ActivityIndicator, Alert, AppState, BackHandler, Platform, Pressable, StyleSheet, useWindowDimensions, View, type GestureResponderEvent,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PlayerView, supportsPictureInPicture, type PlayerRef } from "streluxe-player";
 import type { TitleDetail, TitleSummary } from "#shared/types";
-import { accountRequest } from "#web/core/account";
+import { episodeKey, prepareNext, skipPoint } from "#web/player/episodes";
+import { markers, setMarkers } from "#web/core/store";
+import { health } from "#web/player/health";
 import { explain, fetchTitle, loadedTitle } from "#web/core/api";
 import { findTitle, remember, similarTo } from "#web/core/catalog";
 import { nextEpisode, preferences, releasedSeasons, setPreferences, type Episode } from "#web/core/store";
@@ -19,8 +21,9 @@ import { recovery, resolveSources } from "#web/player/resolution";
 import { patience, recordPlayback } from "#web/player/selection";
 import { Card, keyOf } from "@/components/cards";
 import { boardSeasons } from "@/components/episodes";
+import { useStore } from "@/components/hooks";
 import { tell } from "@/components/notice";
-import { Art, Button, Icon, RoundButton, T } from "@/components/ui";
+import { Art, Button, GlassBackground, Icon, RoundButton, T } from "@/components/ui";
 import { onReconnect, online } from "@/core/platform";
 import { choosePicture, createController, type PlayRequest } from "@/player/controller";
 import { Panel, type PanelActions, type PanelName } from "@/player/Panels";
@@ -60,7 +63,9 @@ function Player({ params }: { params: Params }) {
   const [panel, setPanel] = useState<PanelName | null>(null);
   const [awake, setAwake] = useState(true);
   const [held, setHeld] = useState(false);
-  const [fill, setFill] = useState(false);
+  const fill = useStore(preferences).zoomToFill;
+  // An unfolded iPhone can be wider than a tablet.
+  const iphone = Platform.OS === "ios" && !Platform.isPad;
   const [asking, setAsking] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [bezel, setBezel] = useState<"back10" | "forward10" | null>(null);
@@ -89,6 +94,7 @@ function Player({ params }: { params: Params }) {
         item: now.current.item, detail: now.current.detail, request: now.current.request,
       };
     });
+    const stats = health();
     const player = createController({
       native: () => native.current,
       resolve: (wanted, refresh, signal) => resolveSources(wanted, {
@@ -97,7 +103,7 @@ function Player({ params }: { params: Params }) {
       source: (stream) => sourceFor(stream, now.current.item, now.current.subtitle),
       startPosition: progress.startPosition,
       online, explain, patience, recovery,
-      metric: (stream, event, ms) => void accountRequest("metric", { stream: stream.id, event, ms: Math.round(ms) }).catch(() => {}),
+      stats, metric: stats.metric,
       record: recordPlayback,
       save: progress.save,
       settle: (state) => settle(native.current, state),
@@ -110,6 +116,17 @@ function Player({ params }: { params: Params }) {
   const state = useSyncExternalStore(player.subscribe, player.getState);
   const { phase, position, duration, paused } = state;
   const next = following();
+  const markKey = episodeKey(request);
+  const times = useStore(()=>markers(markKey));
+  const point = skipPoint(request,position,duration);
+  const mark = (part:"start"|"end"|"credits") => {
+    const value = {...(times ?? {start:0,end:0,credits:0}),[part]:Math.floor(position)};
+    setMarkers(markKey,value);
+    tell("Skip time saved at "+clock(position));
+  };
+  useEffect(()=>{
+    if (phase==="ready" && !dismissed && !paused) prepareNext(id,next,duration-position);
+  },[phase,dismissed,paused,id,next,duration,position]);
 
   finish.current = () => {
     if (!next || dismissed || !preferences().autoplayNext) return;
@@ -123,17 +140,22 @@ function Player({ params }: { params: Params }) {
   useLayoutEffect(() => () => player.close(), [player]);
 
   useEffect(() => {
-    const phone = Math.min(width, height) < 600;
+    // mpv applies panscan to the current video output, which only exists once a source is ready.
+    if (state.info) void native.current?.setFill(fill);
+  }, [fill, state.info]);
+
+  useEffect(() => {
+    const phone = iphone || (Platform.OS === "android" && Math.min(width, height) < 600);
     if (phone) void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE).catch(() => {});
     const links = [
       onReconnect(player.reconnected),
-      (() => { const link = AppState.addEventListener("change", (to) => { if (to !== "active") progress.save(); }); return () => link.remove(); })(),
+      (() => { const link = AppState.addEventListener("change", (to) => { if (to !== "active") player.checkpoint(); }); return () => link.remove(); })(),
     ];
     return () => {
       for (const unlink of links) unlink();
       if (phone) void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
     };
-    // Once for the whole visit; the size only tells phones from tablets.
+    // Keep one orientation request and one set of listeners across display changes.
   }, []);
 
   useEffect(() => {
@@ -245,6 +267,7 @@ function Player({ params }: { params: Params }) {
         onTracks={({ nativeEvent }) => player.tracks(nativeEvent)}
         onEnd={({ nativeEvent }) => player.ended(nativeEvent)}
         onFail={({ nativeEvent }) => player.failed(nativeEvent)}
+        onPictureInPicture={() => player.checkpoint()}
         onRemote={({ nativeEvent }) => { const following_ = following(); if (nativeEvent.action === "next" && following_) goTo(following_); }}
       />
       <Pressable
@@ -273,13 +296,17 @@ function Player({ params }: { params: Params }) {
               <T kind="label" numberOfLines={1}>{item?.title ?? ""}</T>
               {subtitle !== "" && <T kind="small" tint={color.soft} numberOfLines={1}>{subtitle}</T>}
             </View>
+            {phase === "ready" && <Button small label="Skip times" onPress={()=>Alert.alert("Mark "+clock(position),"Choose the timestamp to save for this video.",[
+              {text:"Intro start",onPress:()=>mark("start")},{text:"Intro end",onPress:()=>mark("end")},
+              {text:"Credits",onPress:()=>mark("credits")}
+            ],{cancelable:true})}/>}
             {phase === "ready" && supportsPictureInPicture() && (
               <RoundButton plain icon="pictureInPicture" label="Picture in Picture" onPress={() => void enterPip()} />
             )}
             {phase === "ready" && (
               <RoundButton
-                plain icon={fill ? "fullscreenExit" : "fullscreen"} label={fill ? "Show the whole picture" : "Fill the screen"}
-                onPress={() => { setFill(!fill); void native.current?.setFill(!fill); wake(); }}
+                plain icon={fill ? "fullscreenExit" : "fullscreen"} label={fill ? "Zoom to Fit" : "Zoom to Fill"}
+                onPress={() => { setPreferences({ zoomToFill: !fill }); wake(); }}
               />
             )}
             {detail && boardSeasons(detail).length > 0 && <RoundButton plain icon="episodes" label="Episodes" onPress={() => setPanel("episodes")} />}
@@ -308,6 +335,9 @@ function Player({ params }: { params: Params }) {
         </View>
       )}
 
+      {phase==="ready" && point && !panel && <View style={{position:"absolute",bottom:"25%",right:"6%"}}>
+        <Button small kind="primary" label={point.label} onPress={()=>player.seek(point.to)}/>
+      </View>}
       {covered && (
         <View pointerEvents="box-none" style={[styles.center, styles.message]}>
           {state.title !== "" && <T kind="heading">{state.title}</T>}
@@ -331,7 +361,7 @@ function Player({ params }: { params: Params }) {
             <Button icon="replay" kind={next ? "secondary" : "primary"} label="Watch again" onPress={player.replay} />
             <Button label="Leave player" onPress={exit} />
           </View>
-          {ideas.length > 0 && height > 340 && (
+          {ideas.length > 0 && height > 340 && width >= 510 && (
             <View style={styles.ideas}>{ideas.map((idea) => <Card key={keyOf(idea)} item={idea} width={76} />)}</View>
           )}
         </View>
@@ -366,6 +396,7 @@ function Player({ params }: { params: Params }) {
 function Big({ icon, label, size = 44, onPress }: { icon: "back10" | "forward10" | "play" | "pause"; label: string; size?: number; onPress: () => void }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [styles.big, pressed && { opacity: 0.6 }]}>
+      <GlassBackground radius={38} />
       <Icon name={icon} size={size} />
     </Pressable>
   );
@@ -377,14 +408,14 @@ const styles = StyleSheet.create({
   cover: { ...StyleSheet.absoluteFill, backgroundColor: color.black },
   art: { flex: 1, borderRadius: 0, opacity: 0.35 },
   center: { ...StyleSheet.absoluteFill, alignItems: "center", justifyContent: "center" },
-  transport: { flexDirection: "row", gap: 48 },
+  transport: { flexDirection: "row", gap: "6%" },
   big: { width: 76, height: 76, alignItems: "center", justifyContent: "center" },
   bezel: { position: "absolute", top: "50%", marginTop: -40, width: 80, height: 80, alignItems: "center", justifyContent: "center", borderRadius: 40, backgroundColor: "rgba(0,0,0,0.45)" },
   shadeTop: { position: "absolute", top: 0, left: 0, right: 0, height: 110 },
   shadeBottom: { position: "absolute", bottom: 0, left: 0, right: 0, height: 130 },
   top: { flexDirection: "row", alignItems: "center", gap: 6 },
   bottom: { position: "absolute", left: 0, right: 0, bottom: 0, flexDirection: "row", alignItems: "center", gap: 6 },
-  message: { gap: 14, paddingHorizontal: 80 },
+  message: { gap: 14, paddingHorizontal: "8%" },
   text: { textAlign: "center", maxWidth: 460 },
   end: { backgroundColor: "rgba(0,0,0,0.8)" },
   actions: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 10 },

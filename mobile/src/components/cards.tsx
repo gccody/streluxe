@@ -1,6 +1,7 @@
 import { useRouter } from "expo-router";
-import { memo } from "react";
-import { FlatList, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import { memo, useState } from "react";
+import { FlatList, Platform, Pressable, StyleSheet, useWindowDimensions, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Text as SvgText } from "react-native-svg";
 import type { TitleSummary } from "#shared/types";
 import { episodeCode, timeLeft } from "#web/components/ui";
@@ -12,13 +13,6 @@ import { Art, Icon, Progress, RoundButton, T, TopTen } from "./ui";
 
 const GAP = 8;
 export const keyOf = (item: TitleSummary): string => titleKey(item.mediaType, item.id);
-
-/** Card widths by screen, so a tablet shows more of them and not larger ones. */
-function useSizes() {
-  const { width } = useWindowDimensions();
-  const large = width >= 700;
-  return { poster: large ? 148 : 112, wide: large ? 280 : 220, columns: Math.max(3, Math.floor(width / (large ? 160 : 130))), width };
-}
 
 export const paths = {
   title: (item: Pick<TitleSummary, "mediaType" | "id">) => `/title/${item.mediaType}/${item.id}` as const,
@@ -102,11 +96,15 @@ function Rank({ number, height }: { number: number; height: number }) {
 
 export const Row = memo(function Row({ row }: { row: PageRow }) {
   const router = useRouter();
-  const { poster, wide } = useSizes();
+  const large = useWindowDimensions().width >= 700;
+  const poster = large ? 148 : 112;
+  const wide = large ? 280 : 220;
+  const { left, right } = useSafeAreaInsets();
+  const inset = { paddingLeft: left + PAD, paddingRight: right + PAD };
   const continues = useStore(() => (row.style === "continue" ? continueWatching() : []));
   const more = /^\/browse\/([\w-]+)$/.exec(row.href ?? "")?.[1];
   const heading = (
-    <View style={styles.head}>
+    <View style={[styles.head, inset]}>
       <T kind="heading" numberOfLines={1} style={styles.shrink}>{row.title}</T>
       {more && <Icon name="chevronRight" size={22} tint={color.muted} />}
     </View>
@@ -120,13 +118,13 @@ export const Row = memo(function Row({ row }: { row: PageRow }) {
       ) : heading}
       {row.style === "continue" ? (
         <FlatList
-          horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.track}
+          horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.track, inset]}
           data={continues} keyExtractor={(entry) => keyOf(entry.item)}
           renderItem={({ item }) => <ContinueCard entry={item} width={wide} />}
         />
       ) : (
         <FlatList
-          horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.track}
+          horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.track, inset]}
           initialNumToRender={5} windowSize={5}
           data={row.items} keyExtractor={keyOf}
           renderItem={({ item, index }) => row.style === "ranked" ? (
@@ -146,13 +144,19 @@ export const Row = memo(function Row({ row }: { row: PageRow }) {
 export function Grid({ items, header, empty, bottom = 0 }: {
   items: TitleSummary[]; header?: React.ReactElement; empty?: React.ReactElement; bottom?: number;
 }) {
-  const { columns, width } = useSizes();
+  // A vertical tab bar or a split window can take up part of the display.
+  const { left, right } = useSafeAreaInsets();
+  const [width, setWidth] = useState(useWindowDimensions().width - left - right);
+  const columns = width < 330 ? 2 : Math.max(3, Math.floor(width / (width >= 700 ? 160 : 130)));
   const card = Math.floor((width - PAD * 2 - GAP * (columns - 1)) / columns);
   return (
     <FlatList
       key={columns} numColumns={columns} data={items} keyExtractor={keyOf}
+      style={{ marginLeft: left, marginRight: right }}
+      onLayout={({ nativeEvent }) => { if (nativeEvent.layout.width > 0) setWidth(nativeEvent.layout.width); }}
       columnWrapperStyle={styles.columns}
-      contentContainerStyle={{ gap: GAP, paddingBottom: bottom + PAD }}
+      contentInsetAdjustmentBehavior="automatic"
+      contentContainerStyle={{ gap: GAP, paddingBottom: (Platform.OS === "ios" ? 0 : bottom) + PAD }}
       keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
       ListHeaderComponent={header} ListEmptyComponent={empty}
       renderItem={({ item }) => <Card item={item} width={card} />}
@@ -164,8 +168,8 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   shrink: { flexShrink: 1 },
   row: { marginBottom: 26 },
-  head: { flexDirection: "row", alignItems: "center", paddingHorizontal: PAD, marginBottom: 10, minHeight: 28 },
-  track: { paddingHorizontal: PAD, gap: GAP },
+  head: { flexDirection: "row", alignItems: "center", marginBottom: 10, minHeight: 28 },
+  track: { gap: GAP },
   columns: { gap: GAP, paddingHorizontal: PAD },
   ranked: { flexDirection: "row", alignItems: "flex-end" },
   badge: { position: "absolute", top: 0, right: 4 },

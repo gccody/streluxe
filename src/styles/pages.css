@@ -817,3 +817,9 @@ html.tv .player-panel { width: min(30rem, 86vw); }
 html.tv .menu { max-height: 75vh; overflow: auto; }
 html.tv .main-nav a { font-size: .92rem; }
 html.tv :is(.player-top,.player-bottom):focus-within { opacity: 1; }
+
+.personal-tools { display:flex; align-items:center; flex-wrap:wrap; gap:1rem; padding-block:.6rem; }
+.personal-tools [aria-pressed=true] { outline:2px solid currentColor; }
+.home-tools { position:relative; padding-inline:var(--gutter,5%); margin-bottom:1.25rem; }
+.settings summary { cursor:pointer; font-weight:600; padding-block:1rem; }
+.personal-tools :is(input,select), .gate input, .monitor select { background:#242424; color:white; border:1px solid #777; border-radius:6px; padding:.65rem; max-width:100%; }

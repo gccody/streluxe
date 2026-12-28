@@ -405,6 +405,7 @@ export default {
     ctx: ExecutionContext,
   ): Promise<void> {
     ctx.waitUntil(env.DB.prepare("DELETE FROM playback_metrics WHERE day < date('now','-6 days')").run());
+    ctx.waitUntil(env.DB.prepare("DELETE FROM playback_samples WHERE day < date('now','-6 days')").run());
     ctx.waitUntil(env.DB.prepare("DELETE FROM sessions WHERE expires <= unixepoch()").run());
     const task = refreshAllListSources(env)
       .then((result) => {
@@ -436,10 +437,18 @@ export default {
         if (path === "/api/sources" || /^\/api\/sources\/\d+$/.test(path)) {
           return await handleSources(request, env, ctx, url, path);
         }
-        if (!await currentAccount(request, env)) {
+        const account = await currentAccount(request, env);
+        if (!account) {
           return json({ error: "Sign in to continue." }, { status: 401, headers: { "Cache-Control": "no-store" } });
         }
         const stream = /^\/api\/stream\/(\d+)$/.exec(path);
+        const watch = /^\/api\/watch\/(movie|tv)\/(\d+)$/.exec(path);
+        if (account.kids && !account.adult && (watch || stream)) {
+          const key = watch ? watch[1]+":"+Number(watch[2]) :
+            await env.DB.prepare("SELECT media_type || ':' || tmdb_id AS title FROM streams WHERE id=?").bind(Number(stream![1])).first<string>("title");
+          const allowed = await env.DB.prepare("SELECT allowed FROM family WHERE account_id=?").bind(account.id).first<string>("allowed");
+          if (!key || !allowed || !JSON.parse(allowed).includes(key)) return json({error:"This title needs parental approval."},{status:403});
+        }
         // Without a configured proxy secret, bind playlist signatures to this session.
         const streamEnv = stream && !env.STREAM_PROXY_SECRET
           ? { ...env, STREAM_PROXY_SECRET: (await sessionHash(request))! } : env;

@@ -9,7 +9,7 @@ import type { WatchStream } from "../shared/types";
 // Exercise the actual SQL and unique constraints with an isolated SQLite database.
 async function database() {
   const db = new Database(":memory:");
-  for (const file of ["0001_init", "0002_accounts", "0003_metrics"]) {
+  for (const file of ["0001_init", "0002_accounts", "0003_metrics","0004_playback","0005_family"]) {
     db.exec(await Bun.file(import.meta.dir + "/../migrations/" + file + ".sql").text());
   }
   const prepare = (sql: string, args: any[] = []) => ({
@@ -124,9 +124,11 @@ test("monitoring aggregates known streams and never records viewer or title data
   await resolutionMetric(env.DB,false,false,2000);
   db.run("INSERT INTO playback_metrics VALUES (date('now','-7 days'),'old','failed',1,0)");
   const { rows } = await dashboard(env.DB);
+  const day = new Date().toISOString().slice(0,10);
   expect(rows).toEqual([
-    {source:"commons",event:"started",count:2,ms:1200},
-    {source:"uncached",event:"empty",count:1,ms:2000}
+    {day,platform:"web",bucket:500,source:"commons",event:"started",count:1,ms:300},
+    {day,platform:"web",bucket:1000,source:"commons",event:"started",count:1,ms:900},
+    {day,platform:"server",bucket:0,source:"uncached",event:"empty",count:1,ms:2000}
   ]);
   db.close();
 });

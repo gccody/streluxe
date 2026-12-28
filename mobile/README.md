@@ -21,6 +21,17 @@ downloads about 240 MB of mpv and FFmpeg builds, pinned with checksums in `modul
 
 `bun run check` type-checks the app and tests the playback logic and sign-in address handling.
 
+## Downloads
+
+On a title page, choose Download for the movie or the indicated episode. Keep the app open while
+the file transfers. Direct MP4, MKV and WebM files served by your site are supported. HLS playlists
+are excluded. Only download videos you have permission to save.
+
+Open **Settings → Downloads** to play or remove files, or choose **Downloads** from the connection
+error screen after an offline launch. Offline positions stay on the device. Downloads are shared by
+profiles on the same site and account. Signing out hides them until you sign in again. Remove them
+first to reclaim space. Downloads are unavailable once the app learns that parental controls are on.
+
 ## The player
 
 `modules/streluxe-player` is a small Expo module around [mpv](https://mpv.io), which brings FFmpeg's demuxers and

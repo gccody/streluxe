@@ -3,6 +3,7 @@ import type { SortId, TypeFilter } from "./router";
 import { browsePath } from "./router";
 import {
   continueWatching,
+  collections, preferences, setPreferences,
   finishedTitles,
   ratingOf,
   readHistory,
@@ -138,7 +139,7 @@ function taste(): Taste {
     counted.add(titleKey(item.mediaType, item.id));
     for (const part of genreParts(item)) weights.set(part, (weights.get(part) ?? 0) + weight);
   };
-  for (const item of readList()) add(item, 1);
+  for (const item of [...readList(), ...Object.values(collections()).flatMap(list => list.items)]) if (!counted.has(titleKey(item.mediaType,item.id))) add(item, 1);
   for (const record of Object.values(readHistory())) {
     const days = Math.max(0, Date.now() - record.updatedAt) / 86400000;
     const completed = Object.values(record.parts).some(part => part.done);
@@ -325,7 +326,7 @@ const fromCatalog = (row: CatalogRow): PageRow => ({
   href: row.ranked ? "/new?tab=top" : `/browse/${row.id}`,
 });
 
-export function homeRows(): PageRow[] {
+export function homeRows(includeHidden = false): PageRow[] {
   if (!home) return [];
   const catalog = home.rows.filter((row) => row.id !== "my-list" && row.items.length).map(fromCatalog);
   const [first, ...others] = catalog;
@@ -339,6 +340,7 @@ export function homeRows(): PageRow[] {
       href: null,
     },
     first,
+    ...Object.entries(collections()).map(([id,list]):PageRow => ({id:"list-"+id,title:list.name,items:list.items,style:"poster",href:"/my-list"})),
     picksRow(),
     { id: "my-list", title: "My List", style: "poster", items: list, href: "/my-list" },
     ...others.slice(0, 1),
@@ -347,12 +349,29 @@ export function homeRows(): PageRow[] {
     againRow(),
     ...genreRows(),
   ];
-  return varied(rows.filter((row): row is PageRow => Boolean(row?.items.length)));
+  const {rowOrder=[],hiddenRows=[]} = preferences();
+  const rank = (id:string) => rowOrder.includes(id) ? rowOrder.indexOf(id) : rowOrder.length;
+  return varied(rows.filter((row): row is PageRow => !!row?.items.length && (includeHidden || !hiddenRows.includes(row.id)))
+    .sort((a,b) => rank(a.id)-rank(b.id)));
+}
+
+export function customizeRow(id:string, action:"up"|"down"|"toggle") {
+  const order = homeRows(true).map(row => row.id);
+  const index = order.indexOf(id);
+  if (index < 0) return;
+  const hidden = preferences().hiddenRows ?? [];
+  if (action === "toggle") {
+    setPreferences({hiddenRows:hidden.includes(id) ? hidden.filter(k => k!==id) : [...hidden,id]});
+  } else {
+    order.splice(index,1);
+    order.splice(Math.max(0,index+(action==="up"?-1:1)),0,id);
+    setPreferences({rowOrder:order});
+  }
 }
 
 /** A row by its address, for "See all". Every genre has one, on the home page or not. */
 export function findRow(id: string): PageRow | null {
-  const row = homeRows().find((entry) => entry.id === id);
+  const row = homeRows(true).find((entry) => entry.id === id);
   if (row) return row;
   const items = allTitles();
   const genre = genrePartsOf(items).find((part) => genreId(part) === id);

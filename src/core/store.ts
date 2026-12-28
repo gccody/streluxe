@@ -159,16 +159,20 @@ export function activeProfile(): Profile {
 }
 
 /** With several profiles, each new visit starts by asking who is watching. */
+let chosen = false;
 export function needsProfileChoice(): boolean {
+  if (viewer?.kids) return !chosen;
+  if (chosen) return false;
   if (profiles().length < 2) return false;
   try {
     return sessionStorage.getItem(CHOSEN_KEY + (viewer?.id ?? "")) === null;
   } catch {
-    return false;
+    return true;
   }
 }
 
 export function selectProfile(id: string): void {
+  chosen = true;
   save(ACTIVE_KEY, id);
   try {
     sessionStorage.setItem(CHOSEN_KEY + (viewer?.id ?? ""), "1");
@@ -190,7 +194,7 @@ export function saveProfile(input: { id?: string; name: string; gel: Gel }): Pro
   return profile;
 }
 
-const PROFILE_DATA = ["my-list", "progress", "ratings", "searches", "prefs"] as const;
+const PROFILE_DATA = ["my-list", "progress", "ratings", "searches", "prefs", "library", "markers", "notices"] as const;
 type ProfileData = (typeof PROFILE_DATA)[number];
 
 /** The first profile keeps the original key names, so older saved lists carry over. */
@@ -267,6 +271,8 @@ export function rate(item: TitleSummary, rating: Rating | null): void {
 // ---------- Watch progress ----------
 
 export interface PartProgress {
+  /** Older clients stored only a title timestamp. */
+  updatedAt?: number;
   position: number;
   duration: number;
   done: boolean;
@@ -296,8 +302,8 @@ export interface Episode {
 const partKey = (season: number | null, episode: number | null): string =>
   season === null || episode === null ? "film" : `${season}x${episode}`;
 
-export function readHistory(): Record<string, WatchRecord> {
-  return load(profileKey("progress"), (raw) => {
+export function readHistory(profileId?: string): Record<string, WatchRecord> {
+  return load(profileKey("progress", profileId), (raw) => {
     const out: Record<string, WatchRecord> = {};
     if (!isObject(raw)) return out;
     for (const [key, value] of Object.entries(raw)) {
@@ -306,6 +312,7 @@ export function readHistory(): Record<string, WatchRecord> {
       for (const [name, part] of Object.entries(value.parts)) {
         if (!isObject(part)) continue;
         parts[name] = {
+          ...(count(part.updatedAt) ? { updatedAt: count(part.updatedAt) } : {}),
           position: count(part.position),
           duration: count(part.duration),
           done: part.done === true,
@@ -362,6 +369,8 @@ export function nextEpisode(seasons: SeasonLength[], current: Episode): Episode 
 }
 
 export function saveProgress(input: {
+  profileId?: string;
+  updatedAt?: number;
   item: TitleSummary;
   season: number | null;
   episode: number | null;
@@ -371,23 +380,29 @@ export function saveProgress(input: {
 }): void {
   const { item, season, episode, position, duration } = input;
   if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(position)) return;
-  const history = readHistory();
+  const updatedAt = input.updatedAt ?? Date.now();
+  if (!Number.isSafeInteger(updatedAt) || updatedAt <= 0) return;
+  const history = readHistory(input.profileId);
   const key = titleKey(item.mediaType, item.id);
   const record = history[key];
   const part = partKey(season, episode);
   const place = record && partKey(record.season, record.episode);
+  const previous = record?.parts[part];
+  if (previous && (previous.updatedAt ?? record!.updatedAt) > updatedAt) return;
+  const keepLatest = record && record.updatedAt > updatedAt;
   const underway = place === part && !record?.parts[part]?.done;
   if (!underway && position < STARTED_SECONDS && !isFinished(position, duration)) return;
   const next: Record<string, WatchRecord> = {
     ...history,
     [key]: {
       item: summaryOf(item),
-      updatedAt: Date.now(),
-      season,
-      episode,
+      updatedAt: keepLatest ? record.updatedAt : updatedAt,
+      season: keepLatest ? record.season : season,
+      episode: keepLatest ? record.episode : episode,
       parts: {
         ...record?.parts,
         [part]: {
+          updatedAt,
           position: Math.floor(position),
           duration: Math.floor(duration),
           done: isFinished(position, duration),
@@ -401,7 +416,7 @@ export function saveProgress(input: {
     keys.sort((a, b) => next[a]!.updatedAt - next[b]!.updatedAt);
     for (const old of keys.slice(0, keys.length - MAX_HISTORY)) delete next[old];
   }
-  save(profileKey("progress"), next);
+  save(profileKey("progress", input.profileId), next);
 }
 
 export function forgetProgress(mediaType: MediaType, id: number): WatchRecord | null {
@@ -509,9 +524,12 @@ export function forgetSearch(query: string): void {
 // ---------- Preferences ----------
 
 export interface Preferences {
+  rowOrder?: string[];
+  hiddenRows?: string[];
   /** Go straight on to the next episode when one ends. */
   autoplayNext: boolean;
   bestQuality: boolean;
+  zoomToFill: boolean;
   volume: number;
   muted: boolean;
   speed: number;
@@ -535,7 +553,10 @@ export function preferences(): Preferences {
         ? { label: value.label, language: value.language }
         : null;
     return {
+      rowOrder: Array.isArray(saved.rowOrder) ? saved.rowOrder : [],
+      hiddenRows: Array.isArray(saved.hiddenRows) ? saved.hiddenRows : [],
       bestQuality: saved.bestQuality === true,
+      zoomToFill: saved.zoomToFill === true,
       autoplayNext: saved.autoplayNext !== false,
       volume: between(saved.volume, 0, 1, 1),
       muted: saved.muted === true,
@@ -556,4 +577,49 @@ export function setPreferences(changes: Partial<Preferences>): void {
 
 export function clearData(data: "progress" | "searches" | "ratings" | "my-list"): void {
   remove(profileKey(data));
+}
+
+interface Collection { name:string; items:TitleSummary[] }
+export function collections(): Record<string,Collection> {
+  return load(profileKey("library"),raw => {
+    const result: Record<string,Collection> = {};
+    if (isObject(raw)) for (const [id,value] of Object.entries(raw)) {
+      if (/^[a-z0-9]+$/.test(id) && isObject(value) && typeof value.name === "string" && Array.isArray(value.items))
+        result[id] = {name:value.name, items:value.items.filter(isSummary)};
+    }
+    return result;
+  });
+}
+export function nameList(name:string,id=Date.now().toString(36)) {
+  const clean = name.trim().slice(0,40);
+  if (!clean) return;
+  save(profileKey("library"),{...collections(),[id]:{name:clean,items:collections()[id]?.items ?? []}});
+  return id;
+}
+export function deleteList(id:string) {
+  const lists = {...collections()};
+  delete lists[id];
+  save(profileKey("library"),lists);
+}
+export function toggleCollection(id:string,item:TitleSummary) {
+  const list = collections()[id];
+  if (!list) return;
+  const items = list.items.filter(t => t.mediaType !== item.mediaType || t.id !== item.id);
+  if (items.length === list.items.length) items.unshift(summaryOf(item));
+  save(profileKey("library"),{...collections(),[id]:{...list,items}});
+}
+
+export interface Markers { start:number; end:number; credits:number }
+export function markers(key:string): Markers | undefined {
+  return load<Record<string,Markers>>(profileKey("markers"),raw => isObject(raw) ? raw as Record<string,Markers> : {})[key];
+}
+export function setMarkers(key:string, value:Markers) {
+  const data = load(profileKey("markers"),raw => isObject(raw) ? raw : {});
+  save(profileKey("markers"),{...data,[key]:value});
+}
+export function dismissedEpisode(id:number) {
+  return load(profileKey("notices"),raw => isObject(raw) ? raw : {})[id];
+}
+export function dismissEpisode(id:number,code:string) {
+  save(profileKey("notices"),{...load(profileKey("notices"),raw => isObject(raw) ? raw : {}),[id]:code});
 }

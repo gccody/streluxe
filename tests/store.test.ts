@@ -17,6 +17,7 @@ import {
   rate,
   ratingOf,
   readList,
+  readHistory,
   recentSearches,
   rememberSearch,
   restoreProgress,
@@ -57,6 +58,22 @@ describe("watch progress", () => {
     expect(resumePoint("movie", 1)).toBeNull();
     watch(title(1), null, null, 600);
     expect(resumePoint("movie", 1)).toMatchObject({ position: 600, duration: 3000 });
+  });
+
+  test("late offline events update only the original profile and episode", () => {
+    const profileId = activeProfile().id;
+    const write = (episode: number, position: number, updatedAt: number) =>
+      saveProgress({ profileId, item: title(5, "tv"), season: 1, episode, position, duration: 3000, updatedAt });
+    write(1, 800, 100);
+    write(2, 200, 400);
+    selectProfile("main");
+    write(1, 400, 300);
+    write(1, 600, 200);
+    expect(readHistory(profileId)["tv:5"]).toMatchObject({
+      episode: 2, updatedAt: 400,
+      parts: { "1x1": { position: 400, updatedAt: 300 }, "1x2": { position: 200, updatedAt: 400 } },
+    });
+    expect(readHistory()["tv:5"]).toBeUndefined();
   });
 
   test("credits count as the end", () => {
@@ -165,14 +182,14 @@ describe("lists, ratings and searches", () => {
 describe("profiles", () => {
   test("each has its own list, history and settings", () => {
     toggleList(title(1));
-    setPreferences({ autoplayNext: false, speed: 1.5 });
+    setPreferences({ autoplayNext: false, speed: 1.5, zoomToFill: true });
     const first = activeProfile().id;
     selectProfile(saveProfile({ name: "Other", gel: "pink" }).id);
     expect(readList()).toEqual([]);
-    expect(preferences()).toMatchObject({ autoplayNext: true, speed: 1 });
+    expect(preferences()).toMatchObject({ autoplayNext: true, speed: 1, zoomToFill: false });
     selectProfile(first);
     expect(readList()).toHaveLength(1);
-    expect(preferences()).toMatchObject({ autoplayNext: false, speed: 1.5 });
+    expect(preferences()).toMatchObject({ autoplayNext: false, speed: 1.5, zoomToFill: true });
   });
 
   test("deleting one takes its data along", () => {
@@ -190,11 +207,22 @@ describe("profiles", () => {
 });
 
 describe("preferences", () => {
+  test("fit the whole picture by default and remember the zoom choice across other settings", () => {
+    expect(preferences().zoomToFill).toBe(false);
+    setPreferences({ zoomToFill: true });
+    setPreferences({ speed: 1.5 });
+    expect(preferences().zoomToFill).toBe(true);
+    setPreferences({ zoomToFill: false });
+    expect(preferences()).toMatchObject({ zoomToFill: false, speed: 1.5 });
+  });
+
   test("change one at a time", () => {
     setPreferences({ subtitles: { label: "English", language: "en" }, subtitlesOn: true });
     setPreferences({ subtitleSize: "large" });
     expect(preferences()).toEqual({
       bestQuality: false,
+      hiddenRows: [], rowOrder: [],
+      zoomToFill: false,
       autoplayNext: true,
       volume: 1,
       muted: false,
@@ -207,12 +235,14 @@ describe("preferences", () => {
   });
 
   test("fall back to the defaults where what was saved makes no sense", () => {
-    const saved = { volume: 7, speed: "fast", audio: "en", subtitles: { label: 3 }, subtitlesOn: 1, subtitleSize: "huge" };
+    const saved = { zoomToFill: "true", volume: 7, speed: "fast", audio: "en", subtitles: { label: 3 }, subtitlesOn: 1, subtitleSize: "huge" };
     Object.assign(globalThis, { localStorage: { getItem: () => JSON.stringify(saved) } });
     const found = preferences();
     Reflect.deleteProperty(globalThis, "localStorage");
     expect(found).toEqual({
       bestQuality: false,
+      hiddenRows: [], rowOrder: [],
+      zoomToFill: false,
       autoplayNext: true,
       volume: 1,
       muted: false,

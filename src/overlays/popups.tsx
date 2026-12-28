@@ -2,6 +2,7 @@ import { Fragment, useState, type ReactNode } from "react";
 import { Icon } from "../components/Title";
 import { Gel as Avatar } from "../pages/Profiles";
 import { modal } from "./modal";
+import { viewer } from "../core/account";
 import { deleteProfile, GELS, profiles, saveProfile, type Gel, type Profile } from "../core/store";
 
 function openPopup(title: string, body: ReactNode) {
@@ -90,7 +91,7 @@ function ProfileEditor({ profile, onDone }: { profile: Profile | null; onDone: D
         <button className="btn btn--primary" type="submit">
           <span>{profile ? "Save" : "Add profile"}</span>
         </button>
-        {profile && profiles().length > 1 && (
+        {profile && !viewer?.kids && profiles().length > 1 && (
           <button
             className={"btn btn--secondary" + (confirm ? " btn--danger" : "")}
             type="button"
