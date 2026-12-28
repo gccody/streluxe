@@ -49,14 +49,24 @@ private struct RootView: View {
     @State private var site = ""
     @State private var key = ""
     @State private var account: Account?
+    @State private var profiles: [ViewerProfile] = []
+    @State private var profile: String?
     @State private var busy = false
     @State private var error: String?
     @State private var attempt = 0
 
     var body: some View {
         Group {
-            if let account, let saved {
-                let client = Client(saved)
+            if let account, let saved, profile == nil {
+                VStack(spacing: 30) {
+                    Text("Who’s watching?").font(.largeTitle)
+                    ForEach(profiles) { person in
+                        Button(person.name) { profile = person.id }
+                    }
+                    Button("Sign out") { Task { await leave(Client(saved), account) } }
+                }
+            } else if let account, let saved, let profile {
+                let client = Client(saved, profile: profile)
                 TabView {
                     Browse(client: client, account: account, searching: false)
                         .tabItem { Label("Home", systemImage: "house") }
@@ -69,6 +79,7 @@ private struct RootView: View {
                             Text("Parental controls are on. Only approved titles can play on this TV.")
                         }
                         if let error { Text(error) }
+                        if profiles.count > 1 { Button("Switch profile") { self.profile = nil } }
                         Button("Sign out") { Task { await leave(client, account) } }.disabled(busy)
                     }.tabItem { Label("Account", systemImage: "person.crop.circle") }
                 }
@@ -103,6 +114,8 @@ private struct RootView: View {
                 else { client = try await Client.login(site: site, key: key) }
                 key = ""
                 let me = try await client.me()
+                profiles = try await client.history(me).profiles
+                profile = profiles.count == 1 ? profiles.first?.id : nil
                 if saved == nil { try Keychain.save(client.credentials) }
                 saved = client.credentials
                 account = me
@@ -130,6 +143,8 @@ private struct RootView: View {
             site = saved?.origin ?? site
             saved = nil
             account = nil
+            profile = nil
+            profiles = []
             error = nil
         } catch {
             self.error = error.localizedDescription

@@ -37,7 +37,7 @@ manifest, channel code and generated images.
 Playback supports MP4 and HLS with codecs your Roku can decode. The player tries
 the next compatible source on an error or after 22 seconds waiting for playback.
 Family accounts stay in child mode. Manage approved titles on the website.
-The channel does not yet sync watch history or support offline downloads.
+Choose a profile to share progress with web and mobile. Open Home to refresh Continue Watching and Watched. Downloads are only available on mobile.
 
 ## Validate
 

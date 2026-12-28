@@ -6,6 +6,16 @@ struct Account: Decodable {
     let kids: String?
 }
 
+struct ViewerProfile: Decodable, Identifiable {
+    let id: String
+    let name: String
+}
+
+struct TVHistory: Decodable {
+    let profiles: [ViewerProfile]
+    let rows: [Shelf]
+}
+
 struct Title: Decodable, Hashable {
     enum Kind: String, Decodable { case movie, tv }
     let id: Int
@@ -15,6 +25,10 @@ struct Title: Decodable, Hashable {
     let overview: String
     let posterPath: String?
     let backdropPath: String?
+
+    let resumeSeason: Int?
+    let resumeEpisode: Int?
+    let resumePosition: Int?
 
     var key: String { "\(mediaType.rawValue)/\(id)" }
     var artwork: URL? {
@@ -64,6 +78,7 @@ struct Selection: Identifiable {
     let title: Title
     var season: Int?
     var episode: Int?
+    var seasons: [Season] = []
 }
 
 struct Stream: Decodable {
@@ -100,10 +115,12 @@ struct Client {
         return URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil)
     }()
     let credentials: Credentials
+    let profile: String?
     private let session: URLSession
 
-    init(_ credentials: Credentials, session: URLSession? = nil) {
+    init(_ credentials: Credentials, profile: String? = nil, session: URLSession? = nil) {
         self.credentials = credentials
+        self.profile = profile
         self.session = session ?? Self.transport
     }
 
@@ -210,6 +227,43 @@ struct Client {
             throw SiteError("The playback link is unavailable. Please try again.")
         }
         return grant.url
+    }
+
+    private func historyBody(_ account: Account, _ selection: Selection? = nil) -> [String: Any] {
+        var body: [String: Any] = ["account": account.id]
+        body["profile"] = profile
+        if let selection {
+            body["mediaType"] = selection.title.mediaType.rawValue
+            body["id"] = selection.title.id
+            body["season"] = selection.season
+            body["episode"] = selection.episode
+        }
+        return body
+    }
+
+    func history(_ account: Account) async throws -> TVHistory {
+        let (data, _) = try await request("/api/account/tv-history", body: historyBody(account))
+        return try JSONDecoder().decode(TVHistory.self, from: data)
+    }
+
+    func resume(_ choice: Selection, account: Account) async throws -> Int {
+        struct Point: Decodable { let position: Int }
+        var body = historyBody(account, choice)
+        body["mode"] = "resume"
+        let (data, _) = try await request("/api/account/tv-history", body: body)
+        return try JSONDecoder().decode(Point.self, from: data).position
+    }
+
+    func checkpoint(_ choice: Selection, account: Account, at position: Int, duration: Int) async throws {
+        let title = choice.title
+        var body = historyBody(account, choice)
+        body["mode"] = "save"
+        body["item"] = ["title": title.title, "overview": title.overview, "year": title.year,
+                        "posterPath": title.posterPath, "backdropPath": title.backdropPath].compactMapValues { $0 }
+        body["seasons"] = choice.seasons.map { ["number": $0.id, "episodes": $0.episodeCount] }
+        body["position"] = position
+        body["duration"] = duration
+        _ = try await request("/api/account/tv-history", body: body)
     }
 
     func logout(_ account: Account) async throws {

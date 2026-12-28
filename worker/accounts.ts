@@ -1,3 +1,4 @@
+import { tvHistory } from "./history";
 import { issueCast } from "./cast";
 import { dashboard, playbackMetric } from "./metrics";
 import type { Env } from "./env";
@@ -179,7 +180,7 @@ export async function accountApi(request: Request, env: Env, action: string) {
   const publicAction = action === "accept" || action === "login";
   const account = publicAction ? null : await currentAccount(request, env);
   if (!publicAction && !account) return denied();
-  const max = action === "data" || action === "family" ? 1_000_000 : 2048;
+  const max = action === "data" || action === "family" ? 1_000_000 : action === "tv-history" ? 65536 : 2048;
   if (Number(request.headers.get("Content-Length")) > max) return error("Too large", 413);
   const raw = await request.text();
   if (raw.length > max) return error("Too large", 413);
@@ -193,6 +194,7 @@ export async function accountApi(request: Request, env: Env, action: string) {
   // A tab left open across an account switch must never write into the new account.
   if (body.account !== account.id) return error("Account changed. Reload this page.", 409);
   if (action==="family" || action==="profile") return family(request,db,account,action,body);
+  if (action === "tv-history") return tvHistory(db, account, body);
   if (action === "cast") return issueCast(db, url.origin, (await sessionHash(request))!, body.stream);
   if (action === "metric") return await playbackMetric(db, body) ? reply({}) : error("Invalid sample.");
   if (action === "logout") {

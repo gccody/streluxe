@@ -62,7 +62,7 @@ struct Browse: View {
                 TitleView(client: client, account: account, title: title)
             }
             .task(id: "\(attempt)-\(text)") {
-                if lastQuery == text && !shelves.isEmpty { return }
+                if searching && lastQuery == text && !shelves.isEmpty { return }
                 error = nil
                 shelves = []
                 if searching && text.isEmpty { loading = false; return }
@@ -72,7 +72,7 @@ struct Browse: View {
                     let rows = try await client.shelves(search: searching ? text : nil)
                     try Task.checkCancellation()
                     lastQuery = text
-                    shelves = rows
+                    shelves = searching ? rows : try await client.history(account).rows + rows
                 } catch {
                     if Task.isCancelled { return }
                     self.error = error.localizedDescription
@@ -125,7 +125,7 @@ private struct TitleView: View {
                         if let year = title.year { Text(year).foregroundStyle(.secondary) }
                         Text(title.overview).lineLimit(5)
                         if title.mediaType == .movie {
-                            Button("Play", systemImage: "play.fill") { selection = Selection(title: title) }
+                            Button((title.resumePosition ?? 0) > 0 ? "Resume" : "Play", systemImage: "play.fill") { selection = Selection(title: title) }
                         }
                     }
                     Spacer()
@@ -135,6 +135,12 @@ private struct TitleView: View {
                         Text(error)
                         Button("Try again") { attempt += 1 }
                     } else if let seasons {
+                        if let number = title.resumeSeason, let ep = title.resumeEpisode,
+                           seasons.contains(where: { $0.id == number && ep > 0 && ep <= $0.episodeCount }) {
+                            Button("Continue S\(number) E\(ep)", systemImage: "play.fill") {
+                                selection = Selection(title: title, season: number, episode: ep, seasons: seasons)
+                            }
+                        }
                         if seasons.isEmpty { Text("No episodes available yet.") }
                         ScrollView(.horizontal) {
                             HStack(spacing: 32) {
@@ -149,7 +155,7 @@ private struct TitleView: View {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 265), spacing: 36)], spacing: 32) {
                                 ForEach(1...current.episodeCount, id: \.self) { episode in
                                     Button("Episode \(episode)") {
-                                        selection = Selection(title: title, season: current.id, episode: episode)
+                                        selection = Selection(title: title, season: current.id, episode: episode, seasons: seasons)
                                     }
                                 }
                             }.id(current.id)
