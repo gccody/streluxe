@@ -126,6 +126,7 @@ web, iOS and Android. It shows estimated median and p95 startup times in 250 ms 
 success, buffering seconds per playback hour and daily trends. A warning appears when the latest
 sample day's start rate drops at least 20 percentage points below earlier days, with five attempts
 in each group. Pre-migration samples have no platform or percentile data.
+See [playback targets and troubleshooting](docs/playback.md) for the thresholds and sample sizes.
 
 ## Tech stack
 

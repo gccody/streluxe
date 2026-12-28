@@ -1,5 +1,5 @@
 import type { WatchResponse, WatchStream } from "../../shared/types";
-import { fetchWatch, type WatchOptions } from "../core/api";
+import { fetchWatch, RequestError, type WatchOptions } from "../core/api";
 import { preferences } from "../core/store";
 import { refreshRanking, selectStreams } from "./selection";
 import type { PlayRequest } from "./player";
@@ -16,10 +16,29 @@ function delay(ms: number, signal: AbortSignal) {
   });
 }
 
+/** A stalled network request must eventually return control to the viewer. */
+async function lookup(request: PlayRequest, options: WatchOptions & { signal: AbortSignal }) {
+  const { mediaType, id, season, episode } = request;
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (options.signal.aborted) cancel();
+  else options.signal.addEventListener("abort", cancel, { once: true });
+  const timer = setTimeout(cancel, options.snapshot ? 5_000 : 45_000);
+  try {
+    return await fetchWatch(mediaType, id, { ...options, season, episode, signal: controller.signal });
+  } catch (error) {
+    if (controller.signal.aborted && !options.signal.aborted) throw new RequestError("Stream lookup timed out", 0);
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    options.signal.removeEventListener("abort", cancel);
+  }
+}
+
 /** Yield the first playable selection, then append new sources without changing the active index. */
 export async function* resolveSources(request: PlayRequest, options: WatchOptions & { signal: AbortSignal },
   media: HTMLVideoElement): AsyncGenerator<WatchResponse> {
-  const { mediaType,id,season,episode } = request;
+  const { mediaType, id } = request;
   const { signal } = options;
   const { bestQuality, audio } = preferences();
   const network = (navigator as Navigator & { connection?: { downlink?: number; saveData?: boolean } }).connection;
@@ -30,7 +49,7 @@ export async function* resolveSources(request: PlayRequest, options: WatchOption
     saveData: network?.saveData,
   });
   if (!bestQuality) refreshRanking();
-  const first = await fetchWatch(mediaType, id, { ...options, season, episode, fast: !bestQuality && !audio });
+  const first = await lookup(request, { ...options, fast: !bestQuality && !audio });
   const streams = ordered(first.streams);
   yield { ...first, streams };
   if (!first.partial) return;
@@ -38,8 +57,9 @@ export async function* resolveSources(request: PlayRequest, options: WatchOption
     if (signal.aborted) return;
     await delay(ms,signal);
     if (signal.aborted) return;
-    const next = await fetchWatch(mediaType,id,{ season, episode, signal, snapshot:true }).catch(() => null);
-    if (!next || signal.aborted) return;
+    const next = await lookup(request, { signal, snapshot: true }).catch(() => null);
+    if (signal.aborted) return;
+    if (!next) continue;
     streams.push(...ordered(next.streams).filter(s => !streams.some(current => current.id === s.id)));
     yield { ...next, streams };
     if (!next.partial) return;

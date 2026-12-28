@@ -1,5 +1,6 @@
 import type Hls from "hls.js";
 import type { WatchStream } from "../../shared/types";
+import type { Continuation } from "../../shared/recovery";
 import { Icon } from "../components/Title";
 import { health } from "./health";
 import { preferences } from "../core/store";
@@ -25,7 +26,7 @@ interface Controls {
   save(): void;
   streams(): WatchStream[];
   partial(): boolean;
-  refresh(): void;
+  refresh(retry: Continuation): void;
   clearTracks(): void;
   updateOptions(): void;
 }
@@ -48,6 +49,8 @@ export function createPlayback(controls: Controls) {
   let moveOn: (() => void) | null = null;
   /** Whether any of the sources has played, so that a later failure isn't blamed on them. */
   let played = false;
+  let continuing = false;
+  let measured = false;
   /** What to do once the connection is back, if that is all that's missing. */
   let goOn: (() => void) | null = null;
   /** Where playback picks up, until the viewer has been told about it. */
@@ -114,7 +117,7 @@ export function createPlayback(controls: Controls) {
     hls = null;
     const media = video();
     if (!media) return;
-    media.oncanplay = media.onplay = media.onplaying = media.onerror = media.onloadedmetadata = null;
+    media.oncanplay = media.onplay = media.onpause = media.onplaying = media.onerror = media.onloadedmetadata = null;
     media.pause();
     media.removeAttribute("src");
     media.load();
@@ -123,14 +126,18 @@ export function createPlayback(controls: Controls) {
   /** The picture stands still for want of data. A source that takes too long over it is left for the next. */
   function setBuffering(on: boolean): void {
     mark("is-buffering", on);
-    window.clearTimeout(stuckTimer);
     if (!on) {
+      window.clearTimeout(stuckTimer);
+      stuckTimer = undefined;
       stuckSince = 0;
       return;
     }
-    stuckSince ||= performance.now();
+    // Multiple waiting events can arrive for one stall. Keep the original deadline.
+    if (stuckTimer !== undefined) return;
+    stuckSince = performance.now();
     stuckTimer = window.setTimeout(() => {
-      if (navigator.onLine && !video()?.paused) moveOn?.();
+      stuckTimer = undefined;
+      if (!video()?.paused) moveOn?.();
     }, PATIENCE);
   }
 
@@ -149,10 +156,11 @@ export function createPlayback(controls: Controls) {
     const media = video();
     if (!stream || !media) return;
     stop();
+    if (!options.fallback) stats.reset();
     const mine = attempt;
     const another = () => options.fallback && index + 1 < streams().length;
-    const startedAt = performance.now();
-    let measured = false;
+    let startedAt = performance.now();
+    measured = false;
     clearTracks();
     activeIndex = index;
     updateOptions();
@@ -161,31 +169,34 @@ export function createPlayback(controls: Controls) {
 
     const giveUp = (): void => {
       if (mine !== attempt) return;
-      const at = ready ? media.currentTime : options.at;
+      const at = measured ? media.currentTime : options.at;
       save();
       if (navigator.onLine) {
         recordPlayback(stream);
         metric(measured ? "interrupted" : "failed");
       }
-      switch (recovery(navigator.onLine, options.fallback, another(), partial(), played)) {
+      switch (recovery(navigator.onLine, options.fallback, another(), partial() && !continuing, played)) {
         case "offline": return awaitConnection(() => start(index, { ...options, at }));
         case "next": stats.fallback(); return start(index + 1, { fallback: true, at });
-        case "refresh": return refresh();
+        case "refresh":
+          stats.fallback();
+          return refresh({ at, tried: streams() });
         case "manual": return fail("This source won’t play", `${stream.provider} didn’t work here. Choose another source, or try again.`);
         case "interrupted": return fail("Playback stopped", "No sources are responding. Check your connection and try again.");
         case "exhausted": return fail("This source won’t play", "None of the available sources plays in this browser.");
       }
     };
     moveOn = giveUp;
-    slowTimer = window.setTimeout(
-      giveUp,
-      another() || partial() ? patience(stream) : 20_000,
-    );
+    const arm = () => {
+      window.clearTimeout(slowTimer);
+      slowTimer = window.setTimeout(giveUp, another() || partial() ? patience(stream) : 20_000);
+    };
+    arm();
 
     let refused = false;
+    let blockedAt: number | undefined;
     const setReady = (): void => {
       ready = true;
-      window.clearTimeout(slowTimer);
       mark("is-ready", true);
       el("curtain").classList.toggle("is-hidden", !refused);
     };
@@ -202,6 +213,8 @@ export function createPlayback(controls: Controls) {
     const askForPress = (): void => {
       if (mine !== attempt) return;
       refused = true;
+      blockedAt = performance.now();
+      window.clearTimeout(slowTimer);
       setReady();
       el("searching").hidden = true;
       paint({
@@ -222,10 +235,24 @@ export function createPlayback(controls: Controls) {
       if (inPlace) media.currentTime = options.at;
     };
     media.oncanplay = show;
+    media.onpause = () => {
+      if (measured || !media.paused || !ready || blockedAt !== undefined) return;
+      blockedAt = performance.now();
+      window.clearTimeout(slowTimer);
+    };
     media.onplay = () => {
-      if (refused && media.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) say(loading);
+      if (blockedAt !== undefined) {
+        const waiting = performance.now() - blockedAt;
+        startedAt += waiting;
+        requestedAt += waiting;
+        blockedAt = undefined;
+        arm();
+        if (refused && media.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) say(loading);
+      }
     };
     media.onplaying = () => {
+      // canplay only describes the buffer. Wait for actual playback before disarming.
+      window.clearTimeout(slowTimer);
       if (!measured) {
         measured = true;
         metric("started", performance.now() - (played ? startedAt : requestedAt));
@@ -257,11 +284,14 @@ export function createPlayback(controls: Controls) {
     else if (stuck) start(activeIndex, { fallback: true, at: video()!.currentTime });
   }
 
-  function reset() {
+  function reset(retry = false) {
     stop();
-    stats.reset();
-    requestedAt = performance.now();
-    played = false;
+    continuing = retry;
+    if (!retry) {
+      stats.reset();
+      requestedAt = performance.now();
+      played = false;
+    }
     resumedAt = 0;
     slowTimer = window.setTimeout(() => {
       if (!ready && !streams().length) say("Still looking. The first time can take a little longer.");
@@ -274,12 +304,13 @@ export function createPlayback(controls: Controls) {
     get activeIndex() { return activeIndex; },
     get hls() { return hls; },
     resume(at: number) {
-      resumedAt = at;
+      resumedAt = played ? 0 : at;
       start(0, { fallback: true, at });
     },
     waiting(media: HTMLVideoElement) {
-      if (ready && !media.seeking && !stuckSince && !media.paused) metric("stall");
-      setBuffering(ready);
+      if (!ready || media.paused) return;
+      if (measured && !media.seeking && stuckTimer === undefined && navigator.onLine) metric("stall");
+      setBuffering(true);
     },
   };
 }

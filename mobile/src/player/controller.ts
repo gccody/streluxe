@@ -1,4 +1,5 @@
 import type { WatchResponse, WatchStream } from "#shared/types";
+import { freshOffers, type Continuation } from "../../../shared/recovery";
 import type { NativeTrack, PlayerRef, ProgressEvent, ReadyEvent, Source, StatusEvent } from "streluxe-player";
 
 /**
@@ -122,6 +123,7 @@ export function createController(deps: PlayerDeps) {
   let measured = false;
   /** Whether any source has played, so that a later failure isn't blamed on them. */
   let played = false;
+  let continuing = false;
   let automatic = true;
   let startAt = 0;
   let announce = false;
@@ -166,8 +168,10 @@ export function createController(deps: PlayerDeps) {
     if (!stream) return;
     halt();
     automatic = options.automatic;
+    if (!automatic) deps.stats?.reset();
     startAt = options.at;
     measured = false;
+    seekingUntil = -1;
     stalls = [];
     startedAt = deps.now();
     set({
@@ -195,10 +199,12 @@ export function createController(deps: PlayerDeps) {
       deps.metric(stream, measured ? "interrupted" : "failed", 0);
     }
     const more = automatic && index + 1 < state.streams.length;
-    switch (deps.recovery(online, automatic, more, !!state.response?.partial, played)) {
+    switch (deps.recovery(online, automatic, more, !!state.response?.partial && !continuing, played)) {
       case "offline": return awaitConnection(() => start(index, { automatic, at }));
       case "next": deps.stats?.fallback(); return start(index + 1, { automatic: true, at });
-      case "refresh": return void open(request!, true);
+      case "refresh":
+        deps.stats?.fallback();
+        return void open(request!, true, { at, tried: state.streams });
       case "manual":
         return fail("This source won’t play", `${stream.provider} didn’t work here. Choose another source, or try again.`);
       case "interrupted":
@@ -208,16 +214,19 @@ export function createController(deps: PlayerDeps) {
     }
   }
 
-  async function open(next: PlayRequest, refresh = false): Promise<void> {
+  async function open(next: PlayRequest, refresh = false, retry?: Continuation): Promise<void> {
     if (request) deps.save();
     halt();
     abort?.abort();
     abort = new AbortController();
     const { signal } = abort;
-    deps.stats?.reset();
+    continuing = !!retry;
+    if (!retry) {
+      deps.stats?.reset();
+      requestedAt = deps.now();
+      played = false;
+    }
     request = next;
-    requestedAt = deps.now();
-    played = false;
     state = EMPTY;
     set({ phase: "finding", message: "Finding the best stream…" });
     slowTimer = setTimeout(() => {
@@ -229,15 +238,16 @@ export function createController(deps: PlayerDeps) {
       let first = true;
       for await (const response of deps.resolve(next, refresh, signal)) {
         if (signal.aborted) return;
-        set({ response, streams: response.streams });
-        if (!response.streams.length) {
+        const streams = freshOffers(response.streams, retry);
+        set({ response, streams });
+        if (!streams.length) {
           const what = next.episode === null ? "this title" : "this episode";
           return fail("Nothing to play yet", `No source has ${what} at the moment. It may turn up later.`);
         }
         if (first) {
           first = false;
-          const at = deps.startPosition();
-          announce = at > 0;
+          const at = retry?.at ?? deps.startPosition();
+          announce = at > 0 && !played;
           start(0, { automatic: true, at });
         }
       }
@@ -246,7 +256,7 @@ export function createController(deps: PlayerDeps) {
       // What was found already goes on playing.
       if (state.streams.length) return;
       if (deps.online()) fail("Couldn’t look for streams", deps.explain(error));
-      else awaitConnection(() => void open(next, refresh));
+      else awaitConnection(() => void open(next, refresh, retry));
     }
   }
 
@@ -260,7 +270,7 @@ export function createController(deps: PlayerDeps) {
     const id = attempt;
     stuckTimer = setTimeout(() => {
       stuckTimer = undefined;
-      if (id === attempt && deps.online() && !state.paused && automatic) giveUp();
+      if (id === attempt && !state.paused) giveUp();
     }, PATIENCE);
   }
 
@@ -334,7 +344,7 @@ export function createController(deps: PlayerDeps) {
     // ---------- What the player reports ----------
 
     ready(event: ReadyEvent) {
-      if (!mine(event)) return;
+      if (!mine(event) || state.phase !== "loading") return;
       const tracks = parseTracks(event.tracks);
       // Sound alone isn't what anyone came for.
       if (!pictures(tracks).length || !event.videoCodec) return giveUp();
@@ -363,24 +373,25 @@ export function createController(deps: PlayerDeps) {
     },
     status(event: StatusEvent) {
       if (!mine(event) || (state.phase !== "ready" && state.phase !== "ended")) return;
-      if (event.paused) deps.stats?.pause();
+      const stopped = event.buffering && (!state.buffering || state.paused);
+      const countStall = !event.paused && !event.ended && deps.online() && deps.now() > seekingUntil;
+      if (event.paused || event.ended || (event.buffering && !countStall)) deps.stats?.pause();
       else if (!event.buffering) deps.stats?.play();
-      const stopped = event.buffering && !state.buffering;
       if (event.paused && !state.paused) deps.save();
       set({
         paused: event.paused, buffering: event.buffering,
         width: event.width || state.width, height: event.height || state.height,
         phase: state.phase === "ended" && !event.ended ? "ready" : state.phase,
       });
-      buffering(event.buffering && !event.paused);
+      buffering(event.buffering && !event.paused && !event.ended);
       // Waiting after a jump is normal; waiting in the middle of a scene isn't.
-      if (stopped && !event.paused && deps.now() > seekingUntil) stalled();
+      if (stopped && countStall) stalled();
     },
     tracks(event: { id: number; tracks: string }) {
       if (mine(event) && state.phase !== "loading") set({ tracks: parseTracks(event.tracks) });
     },
     ended(event: { id: number; position: number; duration: number }) {
-      if (!mine(event)) return;
+      if (!mine(event) || state.phase === "ended") return;
       clearTimeout(stuckTimer);
       stuckTimer = undefined;
       // A connection that breaks off looks like the end, only too early.

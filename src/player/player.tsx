@@ -26,6 +26,7 @@ import {
 } from "../core/store";
 import { connectSubtitles, type Subtitles } from "./subtitles";
 import { resolveSources } from "./resolution";
+import { freshOffers, type Continuation } from "../../shared/recovery";
 import { closest, trackNames, type Track } from "./tracks";
 import { imgUrl } from "../components/ui";
 
@@ -132,7 +133,7 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
     save: () => progress.save(),
     streams: () => streams,
     partial: () => !!response?.partial,
-    refresh: () => { if (request) void load(request,true); },
+    refresh: (retry) => { if (request) void load(request, true, retry); },
     clearTracks: () => { silent.clear(); },
     updateOptions: () => { if (panel === "options") renderPanel(); },
   });
@@ -286,9 +287,9 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
 
   // ---------- Playback ----------
 
-  async function load(next: PlayRequest, refresh = false): Promise<void> {
+  async function load(next: PlayRequest, refresh = false, retry?: Continuation): Promise<void> {
     save();
-    playback.reset();
+    playback.reset(!!retry);
     const now = ++sequence;
     abort?.abort();
     abort = new AbortController();
@@ -330,19 +331,19 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
         if (now !== sequence) return;
         const first = response === null;
         response = found;
-        streams = found.streams;
+        streams = freshOffers(found.streams, retry);
         if (!streams.length) {
           fail("Nothing to play yet", `No source has ${episode ? "this episode" : "this title"} at the moment. It may turn up later.`);
           return;
         }
         if (first) {
-          playback.resume(startPosition());
+          playback.resume(retry?.at ?? startPosition());
         } else if (panel === "options") renderPanel();
       }
     } catch (error) {
       if (now !== sequence || isAbort(error)) return;
       if (navigator.onLine) fail("Couldn’t look for streams", explain(error));
-      else awaitConnection(() => void load(next, refresh));
+      else awaitConnection(() => void load(next, refresh, retry));
     }
   }
 
@@ -767,6 +768,7 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
     });
     media.addEventListener("pause", () => {
       playback.stats.pause();
+      setBuffering(false);
       paintPlaying();
       wake();
       save();
