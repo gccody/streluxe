@@ -34,6 +34,11 @@ class PlayerModule : Module() {
       PictureInPicture.isSupported(appContext.reactContext)
     }
 
+    Function("setDownloading") { active: Boolean ->
+      appContext.reactContext?.let { DownloadService.setActive(it, active) } ?: false
+    }
+    OnDestroy { appContext.reactContext?.let { DownloadService.setActive(it, false) } }
+
     OnUserLeavesActivity { PlayerView.active?.leaving() }
 
     View(PlayerView::class) {

@@ -23,14 +23,25 @@ downloads about 240 MB of mpv and FFmpeg builds, pinned with checksums in `modul
 
 ## Downloads
 
-On a title page, choose Download for the movie or the indicated episode. Keep the app open while
-the file transfers. Direct MP4, MKV and WebM files served by your site are supported. HLS playlists
-are excluded. Only download videos you have permission to save.
+Choose **Download** on a title, or hold an episode tile to save that episode. This supports
+direct MP4, MKV and WebM files served by your site. HLS playlists are excluded. Only save videos
+you have permission to download.
 
-Open **Settings → Downloads** to play or remove files, or choose **Downloads** from the connection
-error screen after an offline launch. Offline positions stay on the device. Downloads are shared by
-profiles on the same site and account. Signing out hides them until you sign in again. Remove them
-first to reclaim space. Downloads are unavailable once the app learns that parental controls are on.
+Open **Settings → Downloads** for transfer progress, pause, resume, retry, cancellation, playback,
+free space and removal. Downloads belong to the profile that saved them. After an offline launch,
+open **Downloads** from the connection error screen and choose a profile. Watch positions sync
+after you reconnect and sign in to the same site and account. If you launched offline, choose
+**Try again** once the site is reachable. Removing a download preserves watch history.
+
+Transfers can continue while the app is in the background. Android uses a foreground service,
+and iOS uses a background URL session. If the app is terminated, reopen Downloads to resume.
+Android can reuse partial files with byte-range support. iOS keeps pause data in memory because
+it can include the session cookie. After a restart or an interruption, iOS may start from zero.
+If iOS denies saving a background download, choose **Retry** to start over in the foreground.
+Streluxe remembers that restriction for the site on this device. Keep the app open for these downloads.
+Expired sources may require a retry. Signing out hides downloads until you sign in again.
+Remove files first to reclaim space. Downloads are unavailable once the app learns that
+parental controls are on.
 
 ## The player
 
