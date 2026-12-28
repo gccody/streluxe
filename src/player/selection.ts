@@ -94,7 +94,8 @@ export function recordPlayback(stream: WatchStream, startup?: number) {
 export function patience(stream: WatchStream) {
   const previous = recentScore(sourceKey(stream));
   if (previous?.failures) return 6000;
-  return Math.min(16000, Math.max(6000, (previous?.startup ?? 3000) * 3));
+  if (previous?.startup === undefined) return 8000;
+  return Math.min(16000, Math.max(6000, previous.startup * 3));
 }
 
 export function selectStreams(streams: WatchStream[], audio: Track | null, best: boolean, device: Device) {
@@ -103,17 +104,15 @@ export function selectStreams(streams: WatchStream[], audio: Track | null, best:
   const score = (stream: WatchStream) => {
     const recent = recentScore(sourceKey(stream));
     let penalty = Math.min(3, recent?.failures ?? 0) * 10 + (penalties.get(stream.source) ?? 0);
-    if (device.series && lastSuccess.get(device.series) === sourceKey(stream) && !recent?.failures) penalty -= 2;
+    if (device.series && lastSuccess.get(device.series) === sourceKey(stream) && recent?.failures === 0) penalty -= 2;
     if (recent?.startup !== undefined)
       penalty += Math.min(6, recent.startup / 1500) - 3 + Math.min(6, recent.stalls ?? 0);
     if (stream.format !== "hls") {
       const type = stream.format === "mkv" ? "video/x-matroska" : "video/" + stream.format;
-      if (stream.format !== "file" && !device.canPlay(type)) penalty += 20;
-      if (
-        /\b(hevc|h[. ]?265|x265)\b/i.test(stream.label) &&
-        !device.canPlay('video/mp4; codecs="hvc1.1.6.L93.B0"')
-      )
-        penalty += 20;
+      // History should never make a known-incompatible format the first choice.
+      const unsupported = stream.format !== "file" && !device.canPlay(type);
+      const hevc = /\b(hevc|h[. ]?265|x265)\b/i.test(stream.label);
+      if (unsupported || (hevc && !device.canPlay('video/mp4; codecs="hvc1.1.6.L93.B0"'))) penalty += 100;
       const bitrate =
         stream.bandwidth || (stream.size && stream.duration ? (stream.size * 8) / stream.duration : 0);
       if (device.downlink && bitrate > device.downlink * 800_000) penalty += 5;
@@ -121,6 +120,9 @@ export function selectStreams(streams: WatchStream[], audio: Track | null, best:
     }
     return penalty;
   };
-  const ordered = best ? streams : streams.slice().sort((a, b) => score(a) - score(b));
+  const ordered = best ? streams : streams
+    .map((stream) => ({ stream, penalty: score(stream) }))
+    .sort((a, b) => a.penalty - b.penalty)
+    .map(({ stream }) => stream);
   return playbackOrder(ordered, audio);
 }

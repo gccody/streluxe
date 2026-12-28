@@ -13,6 +13,35 @@ interface Sample {
 const percent = (good: number, total: number) => (total ? Math.round((good / total) * 100) + "%" : "—");
 const average = (ms: number, count: number) => (count ? (ms / count / 1000).toFixed(2) + " s" : "—");
 
+const sum = (rows: Sample[], event?: string, key: "count" | "ms" = "count") =>
+  rows.reduce((n, r) => n + (!event || event === r.event ? r[key] : 0), 0);
+
+export function playbackSummary(playback: Sample[]) {
+  const started = sum(playback, "started");
+  const attempts = started + sum(playback, "failed");
+  const distribution = playback
+    .filter((r) => r.event === "started" && r.bucket >= 0)
+    .sort((a, b) => a.bucket - b.bucket);
+  function percentile(p: number) {
+    let rank = Math.ceil(sum(distribution) * p);
+    for (const row of distribution) if ((rank -= row.count) <= 0) return row.bucket;
+    return null;
+  }
+  const watched = sum(playback, "watched", "ms");
+  const p95 = percentile(0.95);
+  const fallbacks = sum(playback, "fallback");
+  const recovered = sum(playback, "recovered");
+  const buffering = watched ? (3600 * sum(playback, "buffered", "ms")) / watched : null;
+  const missed: string[] = [];
+  if (attempts >= 20 && started / attempts < 0.95) missed.push("start success below 95%");
+  if (sum(distribution) >= 20 && p95 !== null && p95 > 10_000) missed.push("p95 startup above 10 s");
+  if (fallbacks >= 5 && recovered / fallbacks < 0.8) missed.push("fallback success below 80%");
+  if (watched >= 3_600_000 && buffering !== null && buffering > 30) missed.push("buffering above 30 s/hour");
+  return { started, attempts, median: percentile(0.5), p95, recovered, fallbacks, buffering, missed };
+}
+
+const seconds = (ms: number | null) => ms === null ? "—" : (ms / 1000).toFixed(2) + " s";
+
 export function Monitoring() {
   const [data, setData] = useState<Sample[]>([]);
   const [state, setState] = useState("Loading…");
@@ -34,19 +63,8 @@ export function Monitoring() {
     (r) => (platform === "all" || r.platform === platform) && !["resolved", "empty"].includes(r.event),
   );
   const lookup = data.filter((r) => ["resolved", "empty"].includes(r.event));
-  const sum = (rows: Sample[], event?: string, key: "count" | "ms" = "count") =>
-    rows.reduce((n, r) => n + (!event || event === r.event ? r[key] : 0), 0);
-  const started = sum(playback, "started");
-  const attempts = started + sum(playback, "failed");
-  const distribution = playback
-    .filter((r) => r.event === "started" && r.bucket >= 0)
-    .sort((a, b) => a.bucket - b.bucket);
-  function percentile(p: number) {
-    let rank = Math.ceil(sum(distribution) * p);
-    for (const row of distribution) if ((rank -= row.count) <= 0) return (row.bucket / 1000).toFixed(2) + " s";
-    return "—";
-  }
-  const watched = sum(playback, "watched", "ms");
+  const { started, attempts, median, p95, recovered, fallbacks, buffering } = playbackSummary(playback);
+  const players = platform === "all" ? ["web", "ios", "android"] : [platform];
   const days = [...new Set(playback.map((r) => r.day))].sort();
   const sources = [...new Set(playback.map((r) => r.source))];
   const rate = (rows: Sample[]) => sum(rows, "started") / (sum(rows, "started") + sum(rows, "failed"));
@@ -76,6 +94,14 @@ export function Monitoring() {
           ))}
         </select>
       </label>
+      {players.map((name) => {
+        const { missed } = playbackSummary(playback.filter((row) => row.platform === name));
+        return missed.length ? (
+          <p role="alert" key={name}>
+            {{ web: "Web", ios: "iOS", android: "Android" }[name]} missed playback targets for {missed.join(", ")}.
+          </p>
+        ) : null;
+      })}
       {alerts.map((s) => (
         <p role="alert" key={s}>
           {s} start success dropped by at least 20 percentage points on {days.at(-1)}.
@@ -97,9 +123,9 @@ export function Monitoring() {
         </div>
       </div>
       <p className="settings-note">
-        Startup (250 ms buckets) · median {percentile(0.5)} · p95 {percentile(0.95)} · Fallback success{" "}
-        {percent(sum(playback, "recovered"), sum(playback, "fallback"))} · Buffering{" "}
-        {watched ? ((3600 * sum(playback, "buffered", "ms")) / watched).toFixed(1) + " s/hour" : "—"}
+        Startup (250 ms buckets) · median {seconds(median)} · p95 {seconds(p95)} · Fallback success{" "}
+        {percent(recovered, fallbacks)} · Buffering{" "}
+        {buffering === null ? "—" : buffering.toFixed(1) + " s/hour"}
       </p>
       <details>
         <summary>Daily start success</summary>

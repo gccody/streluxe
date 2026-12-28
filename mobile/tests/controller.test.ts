@@ -12,19 +12,28 @@ const video = [{ id: 1, type: "video", selected: true, "demux-h": 1080 }, { id: 
 const request = { mediaType: "movie", id: 1, season: null, episode: null } as const;
 const settled = () => new Promise<void>((resolve) => process.nextTick(resolve));
 
-function setup(options: { streams?: WatchStream[]; at?: number; partial?: boolean } = {}) {
+function setup(options: { streams?: WatchStream[]; at?: number; partial?: boolean; refreshed?: WatchStream[] } = {}) {
   const calls: [string, ...unknown[]][] = [];
+  const startups: number[] = [];
   const world = { online: true, now: 0, at: options.at ?? 0, resolved: 0 };
   const native = new Proxy({}, {
     get: (_, name: string) => (...args: unknown[]) => { calls.push([name, ...args]); return Promise.resolve(); },
   });
   const deps: PlayerDeps = {
     native: () => native as never,
-    async *resolve() { world.resolved++; yield response(options.streams ?? [stream(1), stream(2)], options.partial); },
+    async *resolve(_, refresh) {
+      world.resolved++;
+      if (refresh && options.refreshed) yield response(options.refreshed);
+      else yield response(options.streams ?? [stream(1), stream(2)], options.partial);
+    },
     source: (s) => ({ uri: s.playUrl, cookie: null, speed: 1, title: "", subtitle: "", artwork: null }),
     startPosition: () => world.at, online: () => world.online, explain: () => "why", now: () => world.now, patience: () => 6000,
     recovery,
-    metric: (s, event) => void calls.push(["metric", s.id, event]), record: () => {}, save: () => void calls.push(["save"]),
+    metric: (s, event, ms) => {
+      calls.push(["metric", s.id, event]);
+      if (event === "started") startups.push(ms);
+    },
+    record: () => {}, save: () => void calls.push(["save"]),
     settle: () => {}, resumed: (at) => void calls.push(["resumed", at]), finished: () => void calls.push(["finished"]),
   };
   const player = createController(deps);
@@ -35,7 +44,7 @@ function setup(options: { streams?: WatchStream[]; at?: number; partial?: boolea
     videoCodec: "hevc", audioCodec: "dts", decoder: "no", tracks: JSON.stringify(tracks),
   });
   const status = (patch: object) => player.status({ id: last().id, paused: false, buffering: false, ended: false, width: 0, height: 0, ...patch });
-  return { player, calls, world, loads, last, ready, status, names: () => calls.map(([name]) => name) };
+  return { player, calls, world, loads, last, ready, status, startups, names: () => calls.map(([name]) => name) };
 }
 
 beforeEach(() => void jest.useFakeTimers());
@@ -109,6 +118,62 @@ describe("playback", () => {
     await t.player.open(request);
     jest.advanceTimersByTime(6001);
     expect(t.last().uri).toBe("/api/stream/2");
+  });
+
+  test("a failed early offer yields to fresh sources and the clock includes the first attempt", async () => {
+    const t = setup({ streams: [stream(1)], partial: true, refreshed: [stream(1), stream(2)], at: 42 });
+    await t.player.open(request);
+    t.world.now = 6000;
+    jest.advanceTimersByTime(6000);
+    await settled();
+    expect(t.last()).toMatchObject({ uri: "/api/stream/2", startAt: 42 });
+    t.world.now = 7000;
+    t.ready();
+    t.ready();
+    expect(t.startups).toEqual([7000]);
+    expect(t.startups[0]).toBeLessThan(10_000);
+    t.player.close();
+  });
+
+  test("only one automatic refresh, even if a second incomplete list fails", async () => {
+    const t = setup({ streams: [stream(1)], partial: true });
+    await t.player.open(request);
+    t.ready();
+    t.player.progress({ id: t.last().id, position: 19, duration: 3600, buffered: 20 });
+    t.player.failed({ id: t.last().id, message: "" });
+    await settled();
+    expect(t.last().startAt).toBe(19);
+    t.player.failed({ id: t.last().id, message: "" });
+    await settled();
+    expect(t.world.resolved).toBe(2);
+    expect(t.player.getState().phase).toBe("failed");
+  });
+
+  test("a long offline stall resumes on reconnect, without penalizing the source", async () => {
+    const t = setup();
+    await t.player.open(request);
+    t.ready();
+    t.player.progress({ id: t.last().id, position: 85, duration: 3600, buffered: 86 });
+    t.world.online = false;
+    t.status({ buffering: true });
+    jest.advanceTimersByTime(12_000);
+    expect(t.player.getState().phase).toBe("offline");
+    expect(t.calls.filter(([name]) => name === "metric")).toEqual([["metric", 1, "started"]]);
+    t.world.online = true;
+    t.player.reconnected();
+    expect(t.last()).toMatchObject({ uri: "/api/stream/1", startAt: 85 });
+    t.player.close();
+  });
+
+  test("a manually selected source reports a stalled connection without switching", async () => {
+    const t = setup();
+    await t.player.open(request);
+    t.player.choose(0);
+    t.ready();
+    t.status({ buffering: true });
+    jest.advanceTimersByTime(12_000);
+    expect(t.player.getState().phase).toBe("failed");
+    expect(t.last().uri).toBe("/api/stream/1");
   });
 
   test("sound without a picture counts as a failure", async () => {
