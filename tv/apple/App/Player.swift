@@ -13,6 +13,22 @@ struct Player: View {
     @State private var loading = true
     @State private var interrupted = false
 
+    @Environment(\.scenePhase) private var phase
+    @State private var write: Task<Void, Never>?
+    @State private var finished = false
+
+    private func save() {
+        guard !loading, let item = player.currentItem else { return }
+        let duration = item.duration.seconds
+        let position = finished ? duration : item.currentTime().seconds
+        guard duration.isFinite, duration > 0, position.isFinite, position >= 0 else { return }
+        let previous = write
+        write = Task {
+            await previous?.value
+            try? await client.checkpoint(selection, account: account, at: Int(position), duration: Int(duration))
+        }
+    }
+
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
@@ -33,16 +49,18 @@ struct Player: View {
             if let item = event.object as? AVPlayerItem, item === player.currentItem { interrupted = true }
         }
         .onReceive(NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification)) { event in
-            if let item = event.object as? AVPlayerItem, item === player.currentItem { dismiss() }
+            if let item = event.object as? AVPlayerItem, item === player.currentItem { finished = true; dismiss() }
         }
-        .onDisappear { player.pause(); player.replaceCurrentItem(with: nil) }
+        .onChange(of: phase) { _, next in if next != .active { save() } }
+        .onDisappear { save(); player.pause(); player.replaceCurrentItem(with: nil) }
         .task(id: attempt) {
             loading = true
             error = nil
             do {
                 let streams = try await client.streams(selection)
                 if streams.isEmpty { throw SiteError("No HLS or MP4 video is available for this title.") }
-                var position = CMTime.zero
+                let offset = try await client.resume(selection, account: account)
+                var position = CMTime(seconds: Double(offset), preferredTimescale: 600)
                 for stream in streams {
                     try Task.checkCancellation()
                     let url = try await client.grant(stream, account: account)
@@ -52,9 +70,17 @@ struct Player: View {
                     if position.seconds > 0 { player.seek(to: position, completionHandler: { _ in }) }
                     player.play()
                     var deadline = ContinuousClock.now + .seconds(18)
+                    var checkpoint = ContinuousClock.now + .seconds(15)
+                    var paused = false
                     while item.status != .failed && !interrupted {
                         try await Task.sleep(for: .milliseconds(300))
                         if player.timeControlStatus == .playing { loading = false }
+                        let nowPaused = player.timeControlStatus == .paused
+                        if (nowPaused && !paused) || (!nowPaused && ContinuousClock.now >= checkpoint) {
+                            save()
+                            checkpoint = ContinuousClock.now + .seconds(15)
+                        }
+                        paused = nowPaused
                         if !loading && player.timeControlStatus != .waitingToPlayAtSpecifiedRate {
                             deadline = ContinuousClock.now + .seconds(18)
                         }

@@ -59,6 +59,15 @@ private final class Fixture: URLProtocol {
             case 6: json = #"{"url":"\#(site)/api/cast/video.mp4","expires":1}"#
             default: fatalError("Unsupported format")
             }
+        case "/api/account/tv-history":
+            precondition(body["profile"] as? String == "child")
+            if body["mode"] as? String == "save" {
+                precondition(body["position"] as? Int == 87 && body["episode"] as? Int == 3)
+            } else if body["mode"] as? String == "resume" {
+                json = #"{"position":87}"#
+            } else {
+                json = #"{"profiles":[{"id":"child","name":"Kid"}],"rows":[]}"#
+            }
         case "/api/account/logout":
             precondition(body["account"] as? String == "42")
         default: fatalError("Unexpected API call")
@@ -89,6 +98,13 @@ struct Check {
         precondition(hit == title)
         let season = try await client.seasons(title)[0]
         precondition(season.episodeCount == 3)
+        let scoped = Client(client.credentials, profile: "child", session: URLSession(configuration: config))
+        let history = try await scoped.history(account)
+        precondition(history.profiles.first?.id == "child")
+        let episode = Selection(title: title, season: season.id, episode: 3, seasons: [season])
+        try await scoped.checkpoint(episode, account: account, at: 87, duration: 600)
+        let offset = try await scoped.resume(episode, account: account)
+        precondition(offset == 87)
         let offers = try await client.streams(Selection(title: title, season: season.id, episode: 3))
         precondition(offers.map(\.id) == [2, 3])
         for offer in offers {

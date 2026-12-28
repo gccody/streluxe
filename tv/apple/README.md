@@ -24,7 +24,7 @@ the next grant, sign-out, revocation or expiry.
 
 When parental controls are enabled, this client stays in child mode. Catalog artwork
 and descriptions remain visible. Only approved titles can play. Manage approvals on
-the website. This client does not yet sync viewing progress or support offline downloads.
+the website. Choose a profile to sync progress with web and mobile. Home shows Continue Watching and Watched. Downloads are only available on mobile.
 
 ## Build and check
 

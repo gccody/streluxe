@@ -9,6 +9,8 @@ sub init()
     m.catalog.observeField("rowItemFocused", "preview")
     m.catalog.observeField("rowItemSelected", "chooseTitle")
     m.watchdog.observeField("fire", "sourceFailed")
+    m.checkpoint = m.top.findNode("checkpoint")
+    m.checkpoint.observeField("fire", "saveCheckpoint")
     m.nav = [m.homeTab, m.searchTab, m.accountTab]
     m.inTabs = false
     m.tab = 0
@@ -61,6 +63,11 @@ sub forget()
     m.registry.delete("session")
     m.registry.flush()
     m.token = ""
+    m.profile = invalid
+    m.profiles = invalid
+    m.queuedEdit = invalid
+    m.saving = invalid
+    m.historyRows = []
     m.account = invalid
     m.query = ""
     m.rows = []
@@ -78,7 +85,9 @@ sub showAccount()
     m.hero.uri = "pkg:/images/splash_fhd.png"
     info = m.site
     if m.account.kids <> invalid then info += chr(10) + "Child access is on. Only approved titles can play."
-    menuPage("account", "SIGNED IN AS", m.account.name, info, ["Sign out", "Forget session on this Roku", "Return to browsing"])
+    options = ["Sign out", "Forget session on this Roku", "Return to browsing"]
+    if m.profiles <> invalid and m.profiles.count() > 1 then options.push("Switch profile")
+    menuPage("account", "SIGNED IN AS", m.account.name, info, options)
 end sub
 
 sub keyboard(mode as string, prompt as string, initial as string)
@@ -171,25 +180,44 @@ sub onResponse(event as object)
         m.registry.write("session", m.token)
         m.registry.flush()
         showAccount()
-        request("home", "/api/home", "Loading Home...")
+        loadHome()
+    else if action = "history"
+        historyLoaded(data)
+    else if action = "resume"
+        m.resumeAt = numberOrZero(data.position)
+        request("watch", "", "Finding a playable source...")
     else if action = "logout"
         forget()
     else if action = "home" or action = "search"
         query = ""
         if action = "search" then query = m.pendingQuery
         rows = shelves(data, query)
-        if rows.count() = 0
+        if rows.count() = 0 and (action = "search" or m.historyRows.count() = 0)
             restoreFocus()
             m.status.text = "No titles found. Try another search."
             return
         end if
         m.query = query
-        m.rows = rows
+        if action = "home"
+            m.rows = []
+            m.rows.append(m.historyRows)
+            m.rows.append(rows)
+        else
+            m.rows = rows
+        end if
         fillCatalog()
     else if action = "detail"
         today = CreateObject("roDateTime")
         today.toLocalTime()
         m.seasons = availableSeasons(data, left(today.toISOString(), 10))
+        for each part in m.seasons
+            if part.season = m.item.resumeSeason and numberOrZero(m.item.resumeEpisode) > 0 and numberOrZero(m.item.resumeEpisode) <= part.episodes
+                m.season = part.season
+                m.episode = m.item.resumeEpisode
+                startWatch()
+                return
+            end if
+        end for
         if m.seasons.count() = 0
             restoreFocus()
             m.status.text = "No episodes have aired yet."
@@ -199,7 +227,6 @@ sub onResponse(event as object)
     else if action = "watch"
         m.sources = playable(data)
         m.sourceIndex = -1
-        m.resumeAt = 0
         nextSource()
     else if action = "grant"
         if validGrant(data, m.site, m.source.format, CreateObject("roDateTime").asSeconds())
@@ -236,7 +263,7 @@ end sub
 
 sub browse()
     if m.rows.count() = 0
-        request("home", "/api/home", "Loading Home...")
+        loadHome()
         return
     end if
     m.page = "catalog"
@@ -258,6 +285,8 @@ sub preview()
     m.meta.text = "MOVIE"
     if m.item.mediaType = "tv" then m.meta.text = "SERIES"
     if textOr(m.item.year) <> "" then m.meta.text += "    /    " + m.item.year
+    if m.item.resumeEpisode <> invalid then m.meta.text += "    /    S" + m.item.resumeSeason.toStr() + " E" + m.item.resumeEpisode.toStr()
+    if numberOrZero(m.item.resumePosition) > 0 then m.meta.text += "    /    Resume at " + int(m.item.resumePosition / 60).toStr() + " min"
     if m.task = invalid then m.status.text = "OK   Select          Options   Search          Back   Menu"
 end sub
 
@@ -293,11 +322,18 @@ sub chooseOption()
         end if
     else if m.page = "retry"
         if index = 0 then request("me", "/api/account/me", "Checking your session...") else forget()
+    else if m.page = "profiles"
+        m.profile = m.profiles[index].id
+        m.rows = []
+        m.catalog.content = invalid
+        loadHome()
     else if m.page = "account"
         if index = 0
             request("logout", "/api/account/logout", "Signing out...", {account: m.account.id})
         else if index = 1
             forget()
+        else if index = 3
+            chooseProfile()
         else
             browse()
         end if
@@ -356,6 +392,11 @@ function onKeyEvent(key as string, press as boolean) as boolean
         return true
     end if
     if m.account = invalid then return false
+    if m.profile = invalid and m.page = "account" then return false
+    if m.page = "profiles"
+        if key = "back" then showAccount()
+        return key = "back"
+    end if
     if key = "options"
         keyboard("search", "Find a movie or series", m.query)
     else if m.inTabs
@@ -367,7 +408,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
             restoreFocus()
         else if key = "OK"
             if m.tab = 0
-                request("home", "/api/home", "Loading Home...")
+                loadHome()
             else if m.tab = 1
                 keyboard("search", "Find a movie or series", m.query)
             else

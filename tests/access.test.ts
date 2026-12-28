@@ -201,3 +201,49 @@ test("a TV receives one revocable stream with ranges and signed HLS child URLs",
     db.close();
   }
 });
+
+async function signedIn() {
+  const { db, env } = await database();
+  const site = "https://watch.example";
+  const secret = "k".repeat(43);
+  db.run("INSERT INTO accounts(id,name,key_hash) VALUES ('me','Example',?)",
+    [new Bun.CryptoHasher("sha256").update(secret).digest("base64url")]);
+  const post = (action: string, body: object, cookie = "") =>
+    worker.fetch(new Request(site + "/api/account/" + action, {
+      method: "POST", headers: {Origin: site, Cookie: cookie, "Content-Type":"application/json"},
+      body: JSON.stringify({account:"me", ...body}),
+    }), env, {} as ExecutionContext);
+  const cookie = (await post("login", {secret})).headers.get("set-cookie")!.split(";")[0]!;
+  return {db, post, cookie};
+}
+
+test("TV checkpoints share profile revisions, preserve other episodes and honor child access", async () => {
+  const {db, post, cookie} = await signedIn();
+  const tv = (body: object) => post("tv-history", {profile:"main", ...body}, cookie);
+  const episode = {mediaType:"tv", id:42, season:1, episode:1};
+  const item = {...episode, title:"Example"};
+  const edit = {...episode, mode:"save", item, position:80, duration:500, seasons:[{number:1,episodes:3}]};
+  const progress = {"tv:42": {item, updatedAt:1, season:1, episode:1, seasons:edit.seasons,
+    parts:{"1x1":{position:122, duration:500, done:false}}}};
+  expect((await post("data",{field:"progress",value:progress,revision:0},cookie)).status).toBe(200);
+  expect(await (await tv({...episode,mode:"resume"})).json()).toEqual({position:122});
+  const writes = await Promise.all([tv(edit),tv({...edit,episode:2,position:180})]);
+  expect(writes.map(r=>r.status)).toEqual([200,200]);
+  const row = db.query("SELECT * FROM viewer_data WHERE field='progress'").get() as any;
+  expect(row.revision).toBe(3);
+  expect(JSON.parse(row.value)["tv:42"].parts["1x1"].position).toBe(80);
+  expect(JSON.parse(row.value)["tv:42"].parts["1x2"].position).toBe(180);
+  expect((await post("data",{field:"progress",value:{},revision:1},cookie)).status).toBe(409);
+  await tv({...edit,episode:2,position:500});
+  const history = await (await tv({})).json() as any;
+  expect(history.rows[0].items[0].resumeEpisode).toBe(3);
+  expect((await tv({...edit,profile:"bogus"})).status).toBe(403);
+  await post("data",{field:"profiles",revision:0,value:[{id:"main",name:"Me"},{id:"kid",name:"Kid"}]},cookie);
+  db.run("INSERT INTO family(account_id, salt, verifier, kids, allowed) VALUES ('me','salt','v','kid','[]')");
+  expect((await tv({})).status).toBe(403);
+  expect((await tv({...edit,profile:"kid"})).status).toBe(403);
+  expect((await (await tv({profile:"kid"})).json() as any).rows).toEqual([]);
+  db.run(`UPDATE family SET allowed='["tv:42"]'`);
+  expect((await tv({...edit,profile:"kid"})).status).toBe(200);
+  db.close();
+});

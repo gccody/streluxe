@@ -1,5 +1,5 @@
 sub startWatch()
-    request("watch", "", "Finding a playable source...")
+    request("resume", "/api/account/tv-history", "Checking progress...", historyBody("resume"))
 end sub
 
 sub nextSource()
@@ -20,6 +20,7 @@ sub playVideo(url as string)
     content.url = url
     content.streamFormat = m.source.format
     if m.resumeAt > 0 then content.playStart = m.resumeAt
+    m.started = false
     m.video = m.top.createChild("Video")
     m.video.width = 1920
     m.video.height = 1080
@@ -35,16 +36,28 @@ sub videoState(event as object)
     state = event.getData()
     if state = "playing" or state = "paused"
         m.watchdog.control = "stop"
+        if state = "playing"
+            m.started = true
+            m.checkpoint.control = "start"
+        else
+            m.checkpoint.control = "stop"
+            recordPosition()
+        end if
     else if state = "buffering"
         m.watchdog.control = "start"
     else if state = "error"
         sourceFailed()
     else if state = "finished" or state = "stopped"
-        leaveVideo()
+        leaveVideo(state = "finished")
     end if
 end sub
 
+sub saveCheckpoint()
+    recordPosition()
+end sub
+
 sub removeVideo()
+    m.checkpoint.control = "stop"
     m.watchdog.control = "stop"
     m.video.unobserveField("state")
     m.video.control = "stop"
@@ -59,7 +72,8 @@ sub sourceFailed()
     nextSource()
 end sub
 
-sub leaveVideo()
+sub leaveVideo(finished = false as boolean)
+    recordPosition(finished)
     removeVideo()
     request("revoke", "/api/account/cast", "Closing video...", {account: m.account.id, stream: invalid})
 end sub

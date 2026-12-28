@@ -293,7 +293,7 @@ Sign out in Settings before leaving a shared TV.
 
 **Apple TV** has a [separate SwiftUI project](tv/apple/README.md) for tvOS 17 and later.
 It supports browsing, search, episode selection and AVKit playback for HLS and MP4.
-It uses child access when family controls are enabled and does not sync progress yet.
+Apple TV and Roku share profile history with web and mobile. Both use child access when family controls are enabled.
 
 **Roku** has a [native SceneGraph channel](tv/roku/README.md). Run
 `tv/roku/tools/package.sh` to build a sideloadable ZIP. Sign in with a Streluxe key,
