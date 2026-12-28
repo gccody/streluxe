@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component name="StreluxeScene" extends="Scene">
+    <script type="text/brightscript" uri="pkg:/components/Model.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/StreluxeScene.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/Playback.brs"/>
+    <children>
+        <Poster id="hero" translation="[1152,0]" width="768" height="384" loadWidth="768" loadHeight="384" loadDisplayMode="scaleToZoom"/>
+        <Label translation="[112,50]" text="STRELUXE" color="0xFF2030FF" font="font:LargeBoldSystemFont"/>
+        <Group id="tabs" translation="[436,58]">
+            <Label id="homeTab" text="Home" font="font:MediumBoldSystemFont"/>
+            <Label id="searchTab" translation="[184,0]" text="Search" font="font:MediumBoldSystemFont"/>
+            <Label id="accountTab" translation="[368,0]" text="Account" font="font:MediumBoldSystemFont"/>
+            <Rectangle id="underline" translation="[0,48]" width="110" height="6" color="0xFF2030FF"/>
+        </Group>
+        <Label id="meta" translation="[112,136]" width="918" color="0xC4C7D1FF" font="font:SmallBoldSystemFont"/>
+        <Label id="headline" translation="[110,170]" width="938" height="88" vertAlign="center" font="font:LargeBoldSystemFont"/>
+        <Label id="summary" translation="[112,255]" width="986" height="122" wrap="true" numLines="3"
+               color="0xDBDDE2FF" font="font:MediumSystemFont"/>
+        <RowList id="catalog" translation="[112,396]" itemComponentName="TitleCard" numRows="2"
+                 itemSize="[1696,276]" itemSpacing="[0,22]" rowItemSize="[[320,222]]"
+                 rowItemSpacing="[[24,0]]" showRowLabel="[true]" showRowCounter="[true]"
+                 rowLabelOffset="[[0,14]]" rowLabelFont="font:SmallBoldSystemFont" rowFocusAnimationStyle="floatingFocus"
+                 vertFocusAnimationStyle="floatingFocus" drawFocusFeedbackOnTop="true" visible="false"/>
+        <LabelList id="menu" translation="[112,468]" numRows="6" itemSize="[1000,74]"
+                   itemSpacing="[0,6]" vertFocusAnimationStyle="floatingFocus" visible="false"/>
+        <Label id="status" translation="[112,995]" width="1696" color="0xCDD0D9FF" font="font:SmallSystemFont"/>
+        <Timer id="watchdog" duration="22" repeat="false"/>
+    </children>
+</component>
