@@ -9,7 +9,7 @@ import type { WatchStream } from "../shared/types";
 // Exercise the actual SQL and unique constraints with an isolated SQLite database.
 async function database() {
   const db = new Database(":memory:");
-  for (const file of ["0001_init", "0002_accounts", "0003_metrics","0004_playback","0005_family"]) {
+  for (const file of ["0001_init", "0002_accounts", "0003_metrics","0004_playback","0005_family","0006_cast"]) {
     db.exec(await Bun.file(import.meta.dir + "/../migrations/" + file + ".sql").text());
   }
   const prepare = (sql: string, args: any[] = []) => ({
@@ -131,4 +131,73 @@ test("monitoring aggregates known streams and never records viewer or title data
     {day,platform:"server",bucket:0,source:"uncached",event:"empty",count:1,ms:2000}
   ]);
   db.close();
+});
+
+test("a TV receives one revocable stream with ranges and signed HLS child URLs", async () => {
+  const { db, env } = await database();
+  const secret = "c".repeat(43);
+  const sessionHash = new Bun.CryptoHasher("sha256").update(secret).digest("base64url");
+  db.exec("PRAGMA foreign_keys=ON; INSERT INTO accounts(id,name,key_hash) VALUES ('tv','Viewer','active')");
+  db.run("INSERT INTO sessions VALUES (?,'tv',unixepoch()+3600,0)", [sessionHash]);
+  db.exec(`INSERT INTO streams (media_key,media_type,tmdb_id,source,provider,format,url,checked_at,created_at,updated_at)
+    VALUES ('x','movie',1,'fixture','fixture','mp4','https://fixture.test/file.mp4',1,1,1),
+           ('y','movie',2,'fixture','fixture','hls','https://fixture.test/index.m3u8',1,1,1)`);
+  const origin = "https://example.test";
+  const request = (path: string, init?: RequestInit) =>
+    worker.fetch(new Request(new URL(path, origin), init), env, {} as ExecutionContext);
+  const grant = (stream: number | null) => request("/api/account/cast", {
+    method: "POST", headers:{ Cookie: "__Host-session=" + secret, Origin:origin, "Content-Type":"application/json" },
+    body:JSON.stringify({account:"tv", stream}),
+  });
+  const issue = async (id: number) => {
+    const response = await grant(id);
+    expect(response.status).toBe(200);
+    const { url, expires } = await response.json() as {url:string; expires:number};
+    expect(url).not.toContain(secret);
+    expect(expires).toBeLessThanOrEqual(Date.now()/1000+3600);
+    return url;
+  };
+  const previous = globalThis.fetch;
+  const calls: Request[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const req = new Request(input, init);
+    calls.push(req);
+    if (req.url.endsWith(".m3u8")) return new Response('#EXTM3U\n#EXT-X-MAP:URI="init.mp4"\nsegment.ts');
+    if (req.url.endsWith(".ts")) return new Response("segment");
+    return new Response("xyz", {status:206,headers:{"Content-Range":"bytes 3-5/6"}});
+  }) as typeof fetch;
+  try {
+    const url = await issue(1);
+    const result = await request(url, {headers:{ Range:"bytes=3-5" }});
+    expect(result.status).toBe(206);
+    expect(result.headers.get("Content-Type")).toBe("video/mp4");
+    expect(result.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(await result.text()).toBe("xyz");
+    expect(calls[0]?.headers.get("range")).toBe("bytes=3-5");
+    expect(calls[0]?.headers.get("cookie")).toBeNull();
+    const playlist = await issue(2);
+    expect((await request(url)).status).toBe(404);
+    const text = await (await request(playlist)).text();
+    const path = new URL(playlist).pathname;
+    expect(text).toContain('URI="' + path + '?');
+    const segment = text.trim().split("\n").at(-1)!;
+    expect(segment.startsWith(path+"?")).toBe(true);
+    expect(await (await request(segment)).text()).toBe("segment");
+    expect((await grant(null)).status).toBe(200);
+    expect((await request(segment)).status).toBe(404);
+    db.exec("INSERT INTO family VALUES ('tv','salt','pin','child','[\"movie:1\"]',0,0)");
+    expect((await grant(2)).status).toBe(403);
+    const child = await issue(1);
+    db.exec("UPDATE sessions SET adult=1");
+    expect((await request(child)).status).toBe(404);
+    const adult = await issue(2);
+    db.exec("UPDATE cast_links SET expires=0");
+    expect((await request(adult)).status).toBe(404);
+    const final = await issue(1);
+    db.exec("DELETE FROM sessions");
+    expect((await request(final)).status).toBe(404);
+  } finally {
+    globalThis.fetch = previous;
+    db.close();
+  }
 });

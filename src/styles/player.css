@@ -228,7 +228,38 @@
 
 .player-heading {
   min-width: 0;
+  flex: 1;
   text-shadow: 0 1px 6px rgb(0 0 0 / 0.75);
+}
+
+.player-top [data-do="markers"] {
+  white-space: nowrap;
+}
+
+.player:not(.is-ready) [data-do="cast"] {
+  display: none;
+}
+
+.cast-dialog[open] {
+  display: grid;
+  gap: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.cast-dialog p {
+  color: var(--soft);
+  font-variant-numeric: tabular-nums;
+}
+
+.cast-dialog .actions {
+  flex-wrap: wrap;
+}
+
+.cast-dialog video {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
 }
 
 .player-heading h2 {

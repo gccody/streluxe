@@ -9,7 +9,7 @@ export const OFFLINE = "You’re offline. Playback goes on by itself once you’
 
 export type PlayerView = Partial<
   Record<
-    "message" | "art" | "rest" | "bezel" | "card" | "end" | "panel" | "toggle" | "mute" | "fullscreen",
+    "message" | "art" | "rest" | "bezel" | "card" | "end" | "panel" | "toggle" | "mute" | "fullscreen" | "cast",
     ReactNode
   >
 >;
@@ -51,12 +51,18 @@ export function PlayerShell({ view }: { view: PlayerView }) {
       </div>
       <button className="btn btn--primary player-skip" data-do="skip-marker" data-el="skip-marker" hidden>Skip intro</button>
       <div className="player-top">
-        <button className="text-link" data-do="markers">Skip times</button>
         {control("exit", "Back", <Icon name="back" />)}
         <div className="player-heading">
           <h2 data-el="title"></h2>
           <p data-el="sub"></p>
         </div>
+        <button className="text-link" data-do="markers">Skip times</button>
+        {control("cast", "Play on TV", (
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+            <path d="M2 8V5a1 1 0 0 1 1-1h18a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-7M2 11a9 9 0 0 1 9 9M2 15a5 5 0 0 1 5 5" />
+            <circle cx="2.8" cy="19.2" r="1.3" stroke="none" fill="currentColor" />
+          </svg>
+        ), { "data-el": "cast", hidden: true })}
       </div>
       <div className="player-bottom">
         <div className="player-scrub">
@@ -117,6 +123,7 @@ export function PlayerShell({ view }: { view: PlayerView }) {
       <aside className="player-panel" data-el="panel" hidden>
         {view.panel}
       </aside>
+      {view.cast}
     </div>
   );
 }

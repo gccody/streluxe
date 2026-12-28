@@ -1,3 +1,4 @@
+import { receiver } from "./cast";
 import { resolutionMetric } from "./metrics";
 import { accountApi, currentAccount, sessionHash } from "./accounts";
 import type { MediaType, TitleDetail } from "../shared/types";
@@ -425,6 +426,7 @@ export default {
     if (url.pathname.startsWith("/api/")) {
       try {
         const path = url.pathname.replace(/\/+$/, "") || "/";
+        if (path.startsWith("/api/cast/")) return await receiver(request, env, path);
         if (path.startsWith("/api/account/")) return await accountApi(request, env, path.slice(13));
         if (path === "/api/internal/probe") {
           if (!env.STREAM_PROXY_SECRET) return json({ error: "Disabled" }, { status: 403 });

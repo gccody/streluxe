@@ -1311,10 +1311,11 @@ async function streamProxyUrl(
   env: Env,
   streamId: number,
   upstreamUrl: string,
+  route: string,
 ): Promise<string> {
   const encoded = base64UrlEncode(textToBytes(upstreamUrl));
   const sig = await hmacSha256Base64Url(proxySecret(env), `${streamId}:${upstreamUrl}`);
-  return `/api/stream/${streamId}?u=${encodeURIComponent(encoded)}&s=${encodeURIComponent(sig)}`;
+  return `${route}?u=${encodeURIComponent(encoded)}&s=${encodeURIComponent(sig)}`;
 }
 
 export async function rewritePlaylist(
@@ -1322,6 +1323,7 @@ export async function rewritePlaylist(
   streamId: number,
   playlist: string,
   baseUrl: string,
+  route = "/api/stream/" + streamId,
 ): Promise<string> {
   const lines = playlist.split(/\r?\n/);
   const out: string[] = [];
@@ -1345,7 +1347,7 @@ export async function rewritePlaylist(
           } catch {
             continue;
           }
-          const proxied = await streamProxyUrl(env, streamId, absolute);
+          const proxied = await streamProxyUrl(env, streamId, absolute, route);
           rewritten = rewritten.replace(`URI="${uri}"`, `URI="${proxied}"`);
         }
       }
@@ -1358,7 +1360,7 @@ export async function rewritePlaylist(
         out.push(line);
         continue;
       }
-      out.push(await streamProxyUrl(env, streamId, absolute));
+      out.push(await streamProxyUrl(env, streamId, absolute, route));
     }
   }
   return `${out.join("\n")}\n`;
@@ -1431,6 +1433,7 @@ export async function handleStreamProxy(
   request: Request,
   env: Env,
   streamId: number,
+  route?: string,
 ): Promise<Response> {
   const row = await getStreamRow(env, streamId);
   if (!row) return new Response("Stream not found", { status: 404 });
@@ -1495,7 +1498,7 @@ export async function handleStreamProxy(
   if (isPlaylist && upstream.ok) {
     const text = await upstream.text();
     if (/^\s*#EXTM3U/.test(text)) {
-      const rewritten = await rewritePlaylist(env, streamId, text, finalUrl);
+      const rewritten = await rewritePlaylist(env, streamId, text, finalUrl, route);
       return new Response(method === "HEAD" ? null : rewritten, {
         status: 200,
         headers: {
