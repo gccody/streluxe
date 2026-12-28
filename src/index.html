@@ -22,7 +22,7 @@
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="preconnect" href="https://image.tmdb.org" />
     <link rel="preload" href="/assets/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="/api/home" as="fetch" crossorigin="anonymous" />
+    <meta name="referrer" content="no-referrer" />
     <!-- build: stylesheet and scripts -->
   </head>
   <body>
@@ -38,6 +38,7 @@
 
     <div id="dialog-root"></div>
     <div id="player-root"></div>
+    <div id="sync-warning" role="alert" hidden></div>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
   </body>
 </html>

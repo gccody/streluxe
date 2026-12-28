@@ -194,6 +194,7 @@ describe("preferences", () => {
     setPreferences({ subtitles: { label: "English", language: "en" }, subtitlesOn: true });
     setPreferences({ subtitleSize: "large" });
     expect(preferences()).toEqual({
+      bestQuality: false,
       autoplayNext: true,
       volume: 1,
       muted: false,
@@ -211,6 +212,7 @@ describe("preferences", () => {
     const found = preferences();
     Reflect.deleteProperty(globalThis, "localStorage");
     expect(found).toEqual({
+      bestQuality: false,
       autoplayNext: true,
       volume: 1,
       muted: false,

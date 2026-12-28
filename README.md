@@ -13,7 +13,7 @@ Streluxe uses TMDB for catalog metadata when a free API key is configured (and f
 curated demo catalog otherwise). When you press **Play**, the Worker resolves streams from the
 configured sources, probes their quality, stores the metadata in D1, and serves the stream
 through the Worker so the browser can play HLS and direct video with the required headers.
-**4K streams are always preferred over lower-quality streams.**
+Automatic playback favors compatible streams. Enable **Prefer highest quality** in Settings to wait for ranked results.
 
 ## Features
 
@@ -28,9 +28,8 @@ through the Worker so the browser can play HLS and direct video with the require
   episode board with your progress, "More like this" and "Where to watch" providers for the
   visitor's region. Every title and episode has its own address, so it can be shared, opened in a
   new tab and closed with the Back button.
-- **Personal without accounts** — Continue Watching, My List, thumbs up and down, match percentages,
-  "Top Picks for You" and "Because you watched…" rows, recent searches and up to five profiles. All
-  of it stays in the visitor's browser (`localStorage`).
+- **Invite-only accounts** — Continue Watching, My List, thumbs up and down, match percentages,
+  "Top Picks for You" and "Because you watched…" rows, recent searches and up to five profiles. These sync through D1, separately for each account.
 - **A full player** — picks up where you left off, counts down to the next episode, asks "Still
   watching?", and has panels for episodes, audio and subtitles, speed, quality and sources, picture
   in picture, media keys, touch gestures and keyboard shortcuts (press `?` for the list). Languages
@@ -42,7 +41,7 @@ through the Worker so the browser can play HLS and direct video with the require
   fallback), direct MP4/MKV uses the browser `<video>` element, and if the top stream cannot be
   played by the browser (for example a 4K HEVC MKV in a browser without HEVC) the player
   automatically falls back down the quality-sorted list.
-- **Best quality first** — HLS master playlists are inspected for their highest resolution and
+- **Quality detection** — HLS master playlists are inspected for their highest resolution and
   filename/label quality is parsed; streams are sorted 4K → 1440p → 1080p → 720p → SD, with 4K
   badges highlighted in the player and source list.
 - **All source types**:
@@ -88,12 +87,17 @@ through the Worker so the browser can play HLS and direct video with the require
 ```bash
 bun install
 bun run db:migrate:local
+bun run owner http://localhost:8787
 bun run dev
 ```
 
 `bun run db:migrate:local` creates the D1 schema in the local Wrangler database. `bun run dev`
 builds the frontend into `dist/` and starts Wrangler locally, usually at
 <http://localhost:8787>. Editing files in `src/`, `shared/` or `assets/` rebuilds the frontend and reloads the browser. Run `bun run check` before submitting changes.
+
+Open the private owner link printed by the command on the same host and port as the dev server.
+Click **Accept invitation** and save the generated sign-in key in a password manager.
+Run the owner command only once per database. For recovery, see below.
 
 The demo catalog works without a TMDB key, and playback still resolves the demo titles' TMDB ids
 through the sources. For live TMDB catalog data:
@@ -112,9 +116,30 @@ For production, apply the D1 migration remotely and add secrets to the Worker:
 bun run db:migrate
 bunx wrangler secret put TMDB_READ_TOKEN
 bunx wrangler secret put STREAM_PROXY_SECRET   # optional but recommended
-bunx wrangler secret put ADMIN_TOKEN           # recommended: protects the sources API
+bunx wrangler secret put ADMIN_TOKEN           # required only to enable source administration
 bun run deploy
+# Use your real HTTPS origin, without a trailing slash.
+bun run owner https://your-site.example --remote
 ```
+
+### Account access and recovery
+
+- There is no public registration or first-visitor setup. Until you create the owner through D1,
+  everyone sees the sign-in screen. Keep the owner link private. Never paste it into logs or issues.
+- In **Settings → Members**, enter a name and choose **Create invite**. Send the displayed link
+  privately to that person. Whoever claims it gets the account. It expires in 24 hours and works once.
+  The invitation travels in the URL fragment and is removed from the address bar on opening.
+- Each member receives a random sign-in key once. Paste it into the sign-in form on other devices.
+  D1 stores digests of keys, invitations and session tokens. A session lasts 30 days.
+- **Revoke** disables access and signs the member out everywhere. **New link** invalidates the old key,
+  sessions and any outstanding invitation. Both retain profiles and history.
+- If you lose the owner key or the owner link expires, repeat the original owner command with
+  `--reset`. Include `--remote` for production. This invalidates all owner sessions and the old key.
+- Profiles are separate viewing preferences within one account. They share access. The selected profile
+  stays in the current tab. Lists, ratings, history, preferences and searches sync at startup and when
+  returning to the tab. Concurrent edits to the same field can require a reload. A warning appears
+  if a save fails. Existing pre-account browser data stays on the device and is never assigned
+  automatically to whoever signs in first.
 
 After that first setup, every push to `main` deploys automatically:
 [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) type-checks, tests, builds, applies
@@ -142,6 +167,7 @@ overrides the default region only when Cloudflare does not report the visitor's 
 
 ```
 worker/
+  accounts.ts   Invitations, member access, sessions and viewer data
   index.ts      Worker fetch handler: API routes, caching, TMDB, sources admin, stream proxy
   tmdb.ts       TMDB client + normalization for summaries, lists and details
   demo.ts       Built-in demo catalog used when no TMDB key is configured
@@ -159,11 +185,12 @@ shared/
 src/
   index.html    Document metadata, preload hints and mount points
   app/
-    main.tsx    Browser entry, navigation, focus, search and shared actions
+    entry.tsx   Invitation, login and account initialization
+    main.tsx    Navigation, focus, search and shared actions
     App.tsx     Header, page layout, hero and footer
     pageView.tsx  Maps route and loading state to React components
     ambient.ts, keyboard.ts, transition.ts  Browser effects
-  core/         Router, API client, catalog selectors and per-profile local storage
+  core/         Router, API client, catalog selectors and per-profile sync
   components/   Reusable cards, rows, title actions, episode board and slideshow
   pages/        Catalog, search, profiles and settings
   overlays/     Title details, hover preview, native dialogs and trailers
@@ -173,6 +200,7 @@ src/
 scripts/
   build.ts      Bun.build frontend bundler, hashed file names, cache headers + static file copy
 migrations/
+  0002_accounts.sql Invite-only accounts, sessions and viewer data
   0001_init.sql D1 schema: streams, resolve_state, list_sources, list_items, list_scans
 tests/
   *.test.ts     Worker, router, store and catalog tests
@@ -183,7 +211,20 @@ wrangler.jsonc  Cloudflare Worker + Static Assets + D1 + SPA fallback config
 docs/stream-sources.md  Full notes on how the configured sources work
 ```
 
+## Browser tests
+
+`bun run test:e2e` uses Node, Playwright with Chromium, and FFmpeg with libvpx. Provide an existing
+Playwright package on the Node module path (`NODE_PATH`) and optionally a Chromium executable in
+`CHROMIUM_PATH`. The test creates a temporary Wrangler database, exercises access control,
+multi-device sync, search, video fallback, resume and revocation, then removes the test state.
+The normal `bun run check` suite requires no browser. Pull requests run the normal checks.
+Only main can migrate or deploy.
+
 ## API
+
+Catalog, watch and stream routes require the session cookie. Account writes are same-origin JSON
+requests. Only `POST /api/account/login` and `POST /api/account/accept` allow anonymous access.
+Source administration is separate and requires the configured bearer token.
 
 | Endpoint | Description |
 | --- | --- |
@@ -201,6 +242,9 @@ docs/stream-sources.md  Full notes on how the configured sources work
 
 `/api/watch` accepts `title`, `year`, `runtime` hints from the UI (the Worker also falls back to
 TMDB/demo metadata), `season`/`episode` for TV, and `refresh=1` to force re-resolution.
+With `fast=1`, the Worker can return an early verified offer marked `partial` while the remaining
+sources are checked. The player uses `snapshot=1` to retrieve new alternatives from D1 without
+starting another lookup. The browser records `streluxe:play-to-playing` in the Performance timeline.
 `region=XX` can be passed to `home`, `search`, `title` and `watch`.
 
 ### How playback resolution works
@@ -215,15 +259,15 @@ TMDB/demo metadata), `season`/`episode` for TV, and `refresh=1` to force re-reso
    via `waitUntil` in a separate signed internal Worker invocation
    (`POST /api/internal/probe`) when possible, with a local quality-prioritised fallback.
 3. **On-demand fallback.** If a title is neither in the catalog nor has any resolved rows, the
-   Worker resolves all sources concurrently as before. Each source has a 15-second budget so one
-   slow site cannot block playback. Up to 36 candidates are probed.
-4. Every candidate is probed: HLS playlists are fetched and inspected for resolution/bandwidth
+   Worker resolves all sources concurrently as before. Sources have a 15-second budget (27 seconds for
+   browser providers). Full resolution checks up to 36 candidates remotely or 10 locally.
+4. During probing, HLS playlists are fetched and inspected for resolution/bandwidth
    (master variants), direct files are checked with a `Range: bytes=0-0` request (extension-less
    URLs that return an HLS content type are detected as HLS too). Previews shorter than 60% of
    the runtime are rejected.
 5. Probed streams are sorted by quality (4K/2160 → 1440 → 1080 → 720 → 480 → unknown), then
-   height/bandwidth. The browser player auto-selects the first (best) stream and lists all
-   alternatives; when the first stream fails to play, it automatically tries the next one.
+   height/bandwidth. The player considers language preferences, browser support, recent failures and
+   available bandwidth hints. It automatically tries the next source on failure.
 6. Stream metadata (source, provider, label, quality, format, upstream URL, headers, size,
    duration, bandwidth, dimensions) is saved in D1. Background refreshes upsert rows so stream
    IDs already playing stay valid, and drop links that no longer work. Repeat watches within the
@@ -236,13 +280,13 @@ TMDB/demo metadata), `season`/`episode` for TV, and `refresh=1` to force re-reso
 
 ### Configuring list sources
 
-List sources are stored in D1 and can be managed through the API. If `ADMIN_TOKEN` is set,
-include `Authorization: Bearer <token>` on every request, including listing.
+List sources are stored in D1 and can be managed through the API. Set `ADMIN_TOKEN` to enable this API and include `Authorization: Bearer <token>` on every request, including listing.
 
 **Directory index** (nginx/Apache/Caddy autoindex; follows subfolders and matches filenames):
 
 ```bash
 curl -X POST http://localhost:8787/api/sources \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"name":"my-server","type":"index","url":"https://files.example.com/videos/","max_depth":4,"headers":{"Authorization":"Basic ..."}}'
 ```
@@ -251,6 +295,7 @@ curl -X POST http://localhost:8787/api/sources \
 
 ```bash
 curl -X POST http://localhost:8787/api/sources \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"name":"my-playlist","type":"m3u","url":"https://example.com/vod.m3u"}'
 ```
@@ -259,6 +304,7 @@ curl -X POST http://localhost:8787/api/sources \
 
 ```bash
 curl -X POST http://localhost:8787/api/sources \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"name":"my-movies","type":"static","config":{"items":[{"title":"Big Buck Bunny (2008)","url":"https://example.com/bbb.mp4"}]}}'
 ```
@@ -269,6 +315,7 @@ curl -X POST http://localhost:8787/api/sources \
 
 ```bash
 curl -X POST http://localhost:8787/api/sources \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"name":"some-site","type":"html","url":"https://example.com/videos","config":{"pages":["https://example.com/videos"],"item_selector":"a.card","item_attr":"href","title_selector":".title","follow":true,"media_selector":"video source[src]","media_attr":"src"}}'
 ```
@@ -295,8 +342,7 @@ source to respect the Workers subrequest limit; very large indexes may need a re
 - TMDB `/api/home` — Edge Cache API, 10 minutes; `/api/search` 5 minutes; `/api/title` 1 hour.
 - Watch resolution — D1 `resolve_state`, default 1 day
   (`STREAM_CACHE_TTL_SECONDS`, max 86400), empty results cached 5 minutes; `refresh=1` bypasses the cache.
-- Stream proxy — proxied playlists are cached 30 seconds, HLS segments 10 minutes, direct
-  files 60 seconds (in the browser/edge response headers).
+- Authenticated catalog and stream responses use `private, no-store`. Internal TMDB caching is separate.
 
 ## Cloudflare architecture
 
@@ -304,7 +350,7 @@ source to respect the Workers subrequest limit; very large indexes may need a re
   source resolution, HLS rewriting, stream proxying and the scheduled list-source scan.
 - **Static Assets** (`dist/`) — prebuilt HTML, icons, fonts, and hashed CSS and ES modules in
   `static/`, which browsers may keep for good (`_headers`).
-- **D1** (`streluxe-db`) — stream metadata, resolve state and list sources/items.
+- **D1** (`streluxe-db`) — accounts, sessions, viewer data, stream metadata, resolve state and list sources/items.
 - **Cron Trigger** (`0 */6 * * *`) — rescans every enabled list source into D1.
 - **Cache API** (`caches.default`) — avoids re-fetching TMDB rows/searches/details.
 - **Secrets** — `TMDB_READ_TOKEN`/`TMDB_API_KEY`, optional `STREAM_PROXY_SECRET` and

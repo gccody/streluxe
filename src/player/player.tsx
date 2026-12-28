@@ -21,7 +21,8 @@ import {
   type SubtitleSize,
 } from "../core/store";
 import { connectSubtitles, type Subtitles } from "./subtitles";
-import { closest, playbackOrder, trackNames, type Track } from "./tracks";
+import { patience, recordPlayback, selectStreams } from "./selection";
+import { closest, trackNames, type Track } from "./tracks";
 import { imgUrl, plural } from "../components/ui";
 
 /** The full-screen player: finds the streams of a title and plays the best one that works. */
@@ -56,7 +57,7 @@ const AWAKE = 3200;
 const REST = 6000;
 const SAVE_EVERY = 5000;
 /** How long a source may take to answer before the next one gets its turn. */
-const PATIENCE = 20_000;
+const PATIENCE = 12_000;
 /** The same for one that keeps failing while the picture stands still. */
 const STUCK = 4000;
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
@@ -115,6 +116,7 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
   let response: WatchResponse | null = null;
   let streams: WatchStream[] = [];
   let activeIndex = 0;
+  let requestedAt = 0;
   let sequence = 0;
   let abort: AbortController | null = null;
   let hls: Hls | null = null;
@@ -424,7 +426,9 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
     if (!stream || !media) return;
     stop();
     const mine = attempt;
-    const another = options.fallback && index + 1 < streams.length;
+    const another = () => options.fallback && index + 1 < streams.length;
+    const startedAt = performance.now();
+    let measured = false;
     silent = new Set();
     activeIndex = index;
     if (panel === "options") renderPanel();
@@ -435,10 +439,13 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
       if (mine !== attempt) return;
       const at = ready ? media.currentTime : options.at;
       save();
+      if (navigator.onLine) recordPlayback(stream);
       if (!navigator.onLine) {
         awaitConnection(() => start(index, { ...options, at }));
-      } else if (another) {
+      } else if (another()) {
         start(index + 1, { fallback: true, at });
+      } else if (options.fallback && response?.partial && request) {
+        void load(request, true);
       } else if (!options.fallback) {
         fail(
           "This source won’t play",
@@ -456,10 +463,10 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
         );
       }
     };
-    if (another) moveOn = giveUp;
+    moveOn = giveUp;
     slowTimer = window.setTimeout(
-      () => (another ? giveUp() : say("Still loading. This source is slow to answer.")),
-      PATIENCE,
+      giveUp,
+      another() || response?.partial ? patience(stream) : 20_000,
     );
 
     let refused = false;
@@ -506,6 +513,11 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
       if (refused && media.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) say(loading);
     };
     media.onplaying = () => {
+      if (!measured) {
+        measured = true;
+        recordPlayback(stream, performance.now() - startedAt);
+        if (!played) performance.measure("streluxe:play-to-playing", { start: requestedAt });
+      }
       refused = false;
       played = true;
       show();
@@ -568,6 +580,7 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
   async function load(next: PlayRequest, refresh = false): Promise<void> {
     save();
     stop();
+    requestedAt = performance.now();
     const now = ++sequence;
     abort?.abort();
     abort = new AbortController();
@@ -616,11 +629,18 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
         season,
         episode,
         refresh,
+        fast: !preferences().bestQuality && !preferences().audio,
         signal,
       });
       if (now !== sequence) return;
       response = found;
-      streams = playbackOrder(found.streams, preferences().audio);
+      const connection = (navigator as Navigator & { connection?: { downlink?: number; saveData?: boolean } }).connection;
+      const ordered = (list: WatchStream[]) => selectStreams(list, preferences().audio, preferences().bestQuality, {
+        canPlay: type => !!video()?.canPlayType(type),
+        downlink: connection?.downlink,
+        saveData: connection?.saveData,
+      });
+      streams = ordered(found.streams);
       if (!streams.length) {
         fail(
           "Nothing to play yet",
@@ -630,6 +650,19 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
       }
       resumedAt = startPosition();
       start(0, { fallback: true, at: resumedAt });
+      if (found.partial) {
+        // Keep the playing ID stable. Append newly verified alternatives without interrupting playback.
+        for (const delay of [3000, 7000, 12000, 18000]) {
+          await new Promise(resolve => window.setTimeout(resolve, delay));
+          if (signal.aborted || sequence !== now) return;
+          const update = await fetchWatch(mediaType, id, { season, episode, snapshot: true, signal }).catch(() => null);
+          if (!update || signal.aborted || sequence !== now) return;
+          streams.push(...ordered(update.streams).filter(s => !streams.some(current => current.id === s.id)));
+          response = update;
+          if (panel === "options") renderPanel();
+          if (!update.partial) break;
+        }
+      }
     } catch (error) {
       if (now !== sequence || isAbort(error)) return;
       if (navigator.onLine) fail("Couldn’t look for streams", explain(error));

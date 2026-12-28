@@ -325,6 +325,7 @@ async function collectAllCandidates(
   ep: Episode | null,
   title: string | null,
   year: string | null,
+  onOffer?: (offers: Candidate[]) => void,
 ): Promise<CollectResult> {
   const candidates: Candidate[] = [];
   const errors: SourceError[] = [];
@@ -344,6 +345,7 @@ async function collectAllCandidates(
       ]);
       if (!found.length) errors.push({ source, message: "nothing offered" });
       candidates.push(...found);
+      onOffer?.(found);
     } catch (error) {
       errors.push({
         source,
@@ -452,10 +454,11 @@ function selectProbeCandidates(candidates: Candidate[], limit: number): Candidat
 async function probeCandidates(
   candidates: Candidate[],
   runtime: number | null,
+  prior?: Map<string, Promise<ProbedStream>>,
 ): Promise<{ probed: ProbedStream[]; errors: SourceError[] }> {
   const selected = selectProbeCandidates(candidates, MAX_PROBE_CANDIDATES);
   const settled = await mapLimit(selected, 12, (candidate) =>
-    probeCandidate(candidate, runtime),
+    prior?.get(candidate.url) ?? probeCandidate(candidate, runtime),
   );
   const probed: ProbedStream[] = [];
   const errors: SourceError[] = [];
@@ -527,7 +530,6 @@ function rowToWatchStream(row: StreamRow): WatchStream {
     qualityLabel: row.quality_label,
     format: row.format,
     playUrl: `/api/stream/${row.id}`,
-    url: row.url,
     size: row.size,
     duration: row.duration,
     bandwidth: row.bandwidth,
@@ -626,7 +628,7 @@ async function storeResolvedStreams(
   for (const row of existing) {
     // Keep rows whose URL is still offered so live playback IDs stay valid;
     // drop entries whose link is gone.
-    if (!keepUrls.has(row.url)) {
+    if (!keepUrls.has(row.url) && row.created_at < resolvedAt) {
       statements.push(env.DB.prepare("DELETE FROM streams WHERE id = ?").bind(row.id));
     }
   }
@@ -871,7 +873,7 @@ async function callRemoteProbe(
   origin: string | null,
   payload: ProbePayload,
 ): Promise<FinalizeResult | null> {
-  if (!origin) return null;
+  if (!origin || !env.STREAM_PROXY_SECRET) return null;
   const body = JSON.stringify(payload);
   const sig = await probeSignature(env, body);
   try {
@@ -1083,6 +1085,8 @@ export async function resolveWatch(
     year?: string | null;
     runtime?: number | null;
     force?: boolean;
+    fast?: boolean;
+    snapshot?: boolean;
     origin?: string | null;
     ctx?: ExecutionContext;
   },
@@ -1108,7 +1112,7 @@ export async function resolveWatch(
   let title = params.title?.trim() || null;
   let year = params.year?.trim() || null;
   let runtime = params.runtime ?? null;
-  if (!fresh && (!title || runtime === null)) {
+  if (!params.snapshot && !fresh && (!title || runtime === null)) {
     const meta = await titleMetadata(
       env,
       params.mediaType,
@@ -1121,7 +1125,7 @@ export async function resolveWatch(
     year = meta.year;
     runtime = meta.runtime;
   }
-  if (fresh) {
+  if (fresh || params.snapshot) {
     return {
       mediaType: params.mediaType,
       id: params.tmdb,
@@ -1131,8 +1135,9 @@ export async function resolveWatch(
       streams: existing.map(rowToWatchStream),
       errors: parseErrors(stateRow?.errors),
       cached: true,
-      resolvedAt: stateRow!.resolved_at,
-      expiresAt: stateRow!.expires_at,
+      partial: !fresh,
+      resolvedAt: stateRow?.resolved_at ?? now,
+      expiresAt: stateRow?.expires_at ?? now,
     };
   }
 
@@ -1198,84 +1203,108 @@ export async function resolveWatch(
     };
   }
 
-  const collected = await collectAllCandidates(
-    env,
-    params.mediaType,
-    params.tmdb,
-    params.ep,
-    title,
-    year,
-  );
+  // Probe at most two early offers while slower providers are still resolving.
+  // A forced retry always waits for the complete list, including dubbed alternatives.
+  const fast = params.fast && params.ctx && !params.force;
+  let publish!: (response: WatchResponse) => void;
+  const first = new Promise<WatchResponse>(resolve => { publish = resolve; });
+  const early: Promise<void>[] = [];
+  const probes = new Map<string, Promise<ProbedStream>>();
+  let started = false;
+  function offer(offers: Candidate[]) {
+    if (!fast || started || early.length >= 2) return;
+    const candidate = offers.find(c => !["masoko", "fenixflix", "kydra", "plavio"].includes(c.source)
+      && ["hls", "mp4", "webm"].includes(guessFormat(c)));
+    if (!candidate || probes.has(candidate.url)) return;
+    const probe = probeCandidate(candidate, runtime);
+    probes.set(candidate.url, probe);
+    early.push(probe.then(async stream => {
+      if (started) return;
+      started = true;
+      await storeCatalogStreams(env, media, [{ ...stream, formatHint: stream.format, hintQuality: stream.quality }], now);
+      const row = (await selectStreams(env, key)).find(r => r.source === stream.source && r.url === stream.url);
+      if (row) publish({
+        mediaType: media.mediaType, id: media.tmdb, season: media.ep?.season ?? null,
+        episode: media.ep?.episode ?? null, title, streams: [rowToWatchStream(row)],
+        partial: true, cached: false, errors: [], resolvedAt, expiresAt: now,
+      });
+    }).catch(() => { /* The full probe reports errors and tries the other offers. */ }));
+  }
 
-  let result: FinalizeResult | null = null;
-  if (collected.candidates.length > 0) {
-    const payload: ProbePayload = {
-      key,
-      mediaType: params.mediaType,
-      tmdb: params.tmdb,
-      ep: params.ep,
-      runtime,
-      candidates: collected.candidates,
-      errors: collected.errors,
-      resolvedAt,
-      ttlSeconds: ttl,
-    };
-    // Probing runs in a second Worker invocation when possible, so source
-    // resolution and candidate probing each stay within the free-plan
-    // subrequest budget while every source is still queried and checked.
-    result = await callRemoteProbe(env, params.origin ?? null, payload);
-    if (!result) {
-      const localCandidates = selectProbeCandidates(
-        collected.candidates,
-        LOCAL_PROBE_LIMIT,
-      );
-      const { probed, errors: probeErrors } = await probeCandidates(
-        localCandidates,
+  const complete = async (): Promise<WatchResponse> => {
+    const collected = await collectAllCandidates(env, params.mediaType, params.tmdb, params.ep, title, year, offer);
+    await Promise.all(early);
+    let result: FinalizeResult | null = null;
+    if (collected.candidates.length > 0) {
+      const payload: ProbePayload = {
+        key,
+        mediaType: params.mediaType,
+        tmdb: params.tmdb,
+        ep: params.ep,
         runtime,
-      );
+        candidates: collected.candidates,
+        errors: collected.errors,
+        resolvedAt,
+        ttlSeconds: ttl,
+      };
+      // Probing runs in a second Worker invocation when possible, so source
+      // resolution and candidate probing each stay within the free-plan
+      // subrequest budget while every source is still queried and checked.
+      result = await callRemoteProbe(env, params.origin ?? null, payload);
+      if (!result) {
+        const localCandidates = selectProbeCandidates(
+          collected.candidates,
+          LOCAL_PROBE_LIMIT,
+        );
+        const { probed, errors: probeErrors } = await probeCandidates(
+          localCandidates,
+          runtime,
+          probes,
+        );
+        result = await finalizeResolution(
+          env,
+          media,
+          probed,
+          [...collected.errors, ...probeErrors],
+          resolvedAt,
+          ttl,
+        );
+      }
+    } else {
       result = await finalizeResolution(
         env,
         media,
-        probed,
-        [...collected.errors, ...probeErrors],
+        [],
+        collected.errors,
         resolvedAt,
         ttl,
       );
     }
-  } else {
-    result = await finalizeResolution(
-      env,
-      media,
-      [],
-      collected.errors,
-      resolvedAt,
-      ttl,
-    );
-  }
 
-  return {
-    mediaType: params.mediaType,
-    id: params.tmdb,
-    season: params.ep?.season ?? null,
-    episode: params.ep?.episode ?? null,
-    title,
-    streams: result.streams,
-    errors: result.errors,
-    cached: false,
-    resolvedAt,
-    expiresAt: result.expiresAt,
+    return {
+      mediaType: params.mediaType,
+      id: params.tmdb,
+      season: params.ep?.season ?? null,
+      episode: params.ep?.episode ?? null,
+      title,
+      streams: result.streams,
+      errors: result.errors,
+      cached: false,
+      resolvedAt,
+      expiresAt: result.expiresAt,
+    };
   };
+  const all = complete();
+  if (!fast) return all;
+  params.ctx!.waitUntil(all.catch(() => console.warn("Background source lookup failed", key)));
+  return Promise.race([first, all]);
 }
 
 // ---------- Stream proxy ----------
 
 function proxySecret(env: Env): string {
-  return (
-    env.STREAM_PROXY_SECRET ||
-    env.TMDB_API_KEY ||
-    env.TMDB_READ_TOKEN ||
-    "streluxe-local-stream-proxy"
-  );
+  if (!env.STREAM_PROXY_SECRET) throw new Error("Missing stream signing key");
+  return env.STREAM_PROXY_SECRET;
 }
 
 async function streamProxyUrl(

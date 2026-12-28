@@ -193,7 +193,7 @@ test("Vidsonic checks actual rendition duration and rejects mismatched films", a
 test("Nebula rewrites nested image-named playlists and keeps fMP4 segments intact", async () => {
   const url = "https://nebula.bright67.online/hls/abcd/master.m3u8";
   const row = { url, format: "hls", source: "plavio", headers: "{}" };
-  const env = { DB: { prepare: () => ({ bind: () => ({ first: async () => row }) }) } } as any;
+  const env = { STREAM_PROXY_SECRET: "test-secret", DB: { prepare: () => ({ bind: () => ({ first: async () => row }) }) } } as any;
   const mp4 = new Uint8Array([0, 0, 0, 8, 115, 116, 121, 112]);
   globalThis.fetch = (async input => new Response(
     String(input) === url ? "#EXTM3U\n720/playlist.jpg" :

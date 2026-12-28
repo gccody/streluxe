@@ -22,7 +22,7 @@ const options = {
 const [scripts, styles] = await Promise.all([
   build({
     ...options,
-    entrypoints: [resolve(src, "app/main.tsx")],
+    entrypoints: [resolve(src, "app/entry.tsx")],
     target: "browser",
     format: "esm",
     // The player and hls.js are only fetched by people who press Play.
@@ -78,9 +78,13 @@ if (dev) {
 const FOREVER = "Cache-Control: public, max-age=31536000, immutable";
 writeFileSync(
   resolve(dist, "_headers"),
-  dev
-    ? "/*\n  Cache-Control: no-store\n"
-    : ["/static/*", `  ${FOREVER}`, "/assets/fonts/*", `  ${FOREVER}`, ""].join("\n"),
+  [
+    "/*",
+    "  Content-Security-Policy: frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "  X-Content-Type-Options: nosniff",
+    ...(dev ? ["  Cache-Control: no-store"] : ["/static/*", `  ${FOREVER}`, "/assets/fonts/*", `  ${FOREVER}`]),
+    "",
+  ].join("\n"),
 );
 
 for (const output of [...scripts.outputs, ...styles.outputs]) {

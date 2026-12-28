@@ -41,6 +41,7 @@ async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
     if (isAbort(error)) throw error;
     throw new RequestError(error instanceof Error ? error.message : String(error), 0);
   }
+  if (res.status === 401) location.reload();
   if (!res.ok) {
     let message = `Request failed (${res.status})`;
     try {
@@ -99,6 +100,8 @@ export interface WatchOptions {
   season?: number | null;
   episode?: number | null;
   refresh?: boolean;
+  fast?: boolean;
+  snapshot?: boolean;
   signal?: AbortSignal;
 }
 
@@ -117,6 +120,8 @@ export function fetchWatch(
     params.set("season", String(options.season ?? 1));
     params.set("episode", String(options.episode ?? 1));
   }
+  if (options.fast) params.set("fast", "1");
+  if (options.snapshot) params.set("snapshot", "1");
   if (options.refresh) params.set("refresh", "1");
   const query = params.toString();
   return getJson<WatchResponse>(

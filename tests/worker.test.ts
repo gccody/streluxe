@@ -2,7 +2,12 @@ import { describe, expect, test } from "bun:test";
 import worker from "../worker/index";
 import type { Env } from "../worker/env";
 
+function memberRequest(url: string, init: RequestInit = {}) {
+  return new Request(url, { ...init, headers: { Cookie: "__Host-session=" + "a".repeat(43) } });
+}
+
 const env = {
+  DB: { prepare: () => ({ bind: () => ({ first: async () => ({ id: "member", name: "Member" }) }) }) },
   ASSETS: {
     fetch: async () => new Response("asset", { status: 200 }),
   },
@@ -14,7 +19,7 @@ const ctx = {
 } as unknown as ExecutionContext;
 
 async function get(path: string): Promise<Response> {
-  return worker.fetch(new Request(`https://streluxe.test${path}`), env, ctx);
+  return worker.fetch(memberRequest(`https://streluxe.test${path}`), env, ctx);
 }
 
 describe("Worker API (demo mode)", () => {
@@ -59,7 +64,7 @@ describe("Worker API (demo mode)", () => {
     expect((await get("/api/nope")).status).toBe(404);
 
     const post = await worker.fetch(
-      new Request("https://streluxe.test/api/home", { method: "POST" }),
+      memberRequest("https://streluxe.test/api/home", { method: "POST" }),
       env,
       ctx,
     );
@@ -68,7 +73,7 @@ describe("Worker API (demo mode)", () => {
   });
 
   test("non-api requests fall through to static assets", async () => {
-    const res = await worker.fetch(new Request("https://streluxe.test/movies"), env, ctx);
+    const res = await worker.fetch(memberRequest("https://streluxe.test/movies"), env, ctx);
     expect(await res.text()).toBe("asset");
   });
 });
@@ -159,7 +164,7 @@ describe("Worker API (live TMDB mode)", () => {
     }) as typeof fetch;
 
     try {
-      const homeRes = await worker.fetch(new Request("https://streluxe.test/api/home?region=GB"), liveEnv, ctx);
+      const homeRes = await worker.fetch(memberRequest("https://streluxe.test/api/home?region=GB"), liveEnv, ctx);
       expect(homeRes.status).toBe(200);
       const home = (await homeRes.json()) as {
         source: string;
@@ -174,7 +179,7 @@ describe("Worker API (live TMDB mode)", () => {
       expect(requested.every((u) => u.includes("api_key=test-key"))).toBe(true);
 
       const searchRes = await worker.fetch(
-        new Request("https://streluxe.test/api/search?q=breaking&region=GB"),
+        memberRequest("https://streluxe.test/api/search?q=breaking&region=GB"),
         liveEnv,
         ctx,
       );
@@ -183,7 +188,7 @@ describe("Worker API (live TMDB mode)", () => {
       expect(search.results[0].title).toBe("Breaking Bad");
 
       const detailRes = await worker.fetch(
-        new Request("https://streluxe.test/api/title/movie/550?region=GB"),
+        memberRequest("https://streluxe.test/api/title/movie/550?region=GB"),
         liveEnv,
         ctx,
       );
@@ -210,7 +215,7 @@ describe("Worker API (live TMDB mode)", () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async () => new Response(JSON.stringify({ status_message: "Invalid API key" }), { status: 401 })) as typeof fetch;
     try {
-      const res = await worker.fetch(new Request("https://streluxe.test/api/home"), liveEnv, ctx);
+      const res = await worker.fetch(memberRequest("https://streluxe.test/api/home"), liveEnv, ctx);
       expect(res.status).toBe(200);
       const body = (await res.json()) as { source: string; notice?: string; rows: unknown[] };
       expect(body.source).toBe("demo");
@@ -228,7 +233,7 @@ describe("Worker API (live TMDB mode)", () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async () => new Response("{}", { status: upstream })) as unknown as typeof fetch;
     try {
-      const res = await worker.fetch(new Request("https://streluxe.test/api/title/movie/999999999"), liveEnv, ctx);
+      const res = await worker.fetch(memberRequest("https://streluxe.test/api/title/movie/999999999"), liveEnv, ctx);
       expect(res.status).toBe(expected);
     } finally {
       globalThis.fetch = originalFetch;

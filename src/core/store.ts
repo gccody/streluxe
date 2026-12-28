@@ -1,10 +1,10 @@
+import { viewer, persist, savedValue } from "./account";
 import type { MediaType, SeasonSummary, TitleSummary } from "../../shared/types";
 import type { Track } from "../player/tracks";
 
 /**
  * Everything Streluxe remembers about a viewer: their list, what they have
- * watched, ratings, searches and preferences. It all lives in this browser's
- * localStorage, separately for each profile.
+ * watched, ratings, searches and preferences. Account data syncs per profile. The active profile stays on this device.
  */
 
 const PREFIX = "streluxe:";
@@ -33,11 +33,18 @@ function notify() {
   for (const listener of subscribers) listener();
 }
 
+export function invalidateFields(fields: string[]) {
+  for (const field of fields) memory.delete(PREFIX + field);
+  notify();
+  for (const listener of listeners) listener();
+}
+
 function load<T>(key: string, parse: (raw: unknown) => T): T {
   if (memory.has(key)) return memory.get(key) as T;
   let raw: unknown = null;
   try {
-    raw = JSON.parse(localStorage.getItem(key) ?? "null");
+    raw = JSON.parse(viewer ? (key === ACTIVE_KEY ? sessionStorage.getItem(key + viewer.id) ?? "null" :
+      savedValue(key.slice(PREFIX.length))) : localStorage.getItem(key) ?? "null");
   } catch {
     // Unreadable or blocked storage counts as empty.
   }
@@ -50,7 +57,9 @@ function save(key: string, value: unknown): void {
   memory.set(key, value);
   notify();
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    if (!viewer) localStorage.setItem(key, JSON.stringify(value));
+    else if (key === ACTIVE_KEY) sessionStorage.setItem(key + viewer.id, JSON.stringify(value));
+    else persist(key.slice(PREFIX.length), value);
   } catch {
     // Private mode or storage full: it still works for this visit.
   }
@@ -59,7 +68,8 @@ function save(key: string, value: unknown): void {
 function remove(key: string): void {
   memory.delete(key);
   try {
-    localStorage.removeItem(key);
+    if (viewer) persist(key.slice(PREFIX.length), null);
+    else localStorage.removeItem(key);
   } catch {
     // Nothing was stored in the first place.
   }
@@ -73,6 +83,7 @@ export function onStoreChange(listener: () => void): void {
 
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (event) => {
+    if (viewer) return;
     if (event.key === null) memory.clear();
     else if (event.key.startsWith(PREFIX)) memory.delete(event.key);
     else return;
@@ -152,7 +163,7 @@ export function activeProfile(): Profile {
 export function needsProfileChoice(): boolean {
   if (profiles().length < 2) return false;
   try {
-    return sessionStorage.getItem(CHOSEN_KEY) === null;
+    return sessionStorage.getItem(CHOSEN_KEY + (viewer?.id ?? "")) === null;
   } catch {
     return false;
   }
@@ -161,7 +172,7 @@ export function needsProfileChoice(): boolean {
 export function selectProfile(id: string): void {
   save(ACTIVE_KEY, id);
   try {
-    sessionStorage.setItem(CHOSEN_KEY, "1");
+    sessionStorage.setItem(CHOSEN_KEY + (viewer?.id ?? ""), "1");
   } catch {
     // Without session storage the question simply isn't asked.
   }
@@ -491,6 +502,7 @@ export function forgetSearch(query: string): void {
 export interface Preferences {
   /** Go straight on to the next episode when one ends. */
   autoplayNext: boolean;
+  bestQuality: boolean;
   volume: number;
   muted: boolean;
   speed: number;
@@ -514,6 +526,7 @@ export function preferences(): Preferences {
         ? { label: value.label, language: value.language }
         : null;
     return {
+      bestQuality: saved.bestQuality === true,
       autoplayNext: saved.autoplayNext !== false,
       volume: between(saved.volume, 0, 1, 1),
       muted: saved.muted === true,

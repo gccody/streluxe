@@ -1,3 +1,4 @@
+import { accountApi, currentAccount, sessionHash } from "./accounts";
 import type { MediaType, TitleDetail } from "../shared/types";
 import type { Env } from "./env";
 import { demoDetail, demoHome, demoSearch, demoTitleExists } from "./demo";
@@ -135,6 +136,8 @@ async function handleApi(
       title: url.searchParams.get("title"),
       year: url.searchParams.get("year"),
       runtime: Number.isFinite(runtimeRaw) && runtimeRaw > 0 ? runtimeRaw : null,
+      fast: url.searchParams.get("fast") === "1",
+      snapshot: url.searchParams.get("snapshot") === "1",
       force: url.searchParams.get("refresh") === "1",
       origin: url.origin,
       ctx,
@@ -233,7 +236,7 @@ async function handleApi(
 }
 
 function checkAdmin(request: Request, env: Env): Response | null {
-  if (!env.ADMIN_TOKEN) return null;
+  if (!env.ADMIN_TOKEN) return json({ error: "Source administration disabled" }, { status: 403 });
   const auth = request.headers.get("authorization") ?? "";
   if (auth !== `Bearer ${env.ADMIN_TOKEN}`) {
     return json({ error: "Unauthorized" }, { status: 401 });
@@ -252,7 +255,7 @@ async function handleSources(
   const denied = checkAdmin(request, env);
   if (denied) return denied;
   if (request.method === "GET" || request.method === "HEAD") {
-    return json({ sources: await listListSources(env) });
+    return json({ sources: await listListSources(env) }, { headers: { "Cache-Control": "no-store" } });
   }
   if (request.method === "POST" || request.method === "PUT") {
     let body: unknown;
@@ -381,6 +384,7 @@ export default {
     env: Env,
     ctx: ExecutionContext,
   ): Promise<void> {
+    ctx.waitUntil(env.DB.prepare("DELETE FROM sessions WHERE expires <= unixepoch()").run());
     const task = refreshAllListSources(env)
       .then((result) => {
         console.log(`scheduled list scan: ${result.scanned} scanned, ${result.failed} failed`);
@@ -399,12 +403,10 @@ export default {
     if (url.pathname.startsWith("/api/")) {
       try {
         const path = url.pathname.replace(/\/+$/, "") || "/";
+        if (path.startsWith("/api/account/")) return await accountApi(request, env, path.slice(13));
         if (path === "/api/internal/probe") {
+          if (!env.STREAM_PROXY_SECRET) return json({ error: "Disabled" }, { status: 403 });
           return await handleInternalProbe(request, env);
-        }
-        const streamMatch = /^\/api\/stream\/(\d+)$/.exec(path);
-        if (streamMatch) {
-          return await handleStreamProxy(request, env, Number(streamMatch[1]));
         }
         const refreshMatch = /^\/api\/sources\/(\d+)\/refresh$/.exec(path);
         if (refreshMatch) {
@@ -413,7 +415,21 @@ export default {
         if (path === "/api/sources" || /^\/api\/sources\/\d+$/.test(path)) {
           return await handleSources(request, env, ctx, url, path);
         }
-        return await handleApi(request, env, ctx);
+        if (!await currentAccount(request, env)) {
+          return json({ error: "Sign in to continue." }, { status: 401, headers: { "Cache-Control": "no-store" } });
+        }
+        const stream = /^\/api\/stream\/(\d+)$/.exec(path);
+        // Without a configured proxy secret, bind playlist signatures to this session.
+        const streamEnv = stream && !env.STREAM_PROXY_SECRET
+          ? { ...env, STREAM_PROXY_SECRET: (await sessionHash(request))! } : env;
+        const response = stream
+          ? await handleStreamProxy(request, streamEnv, Number(stream[1]))
+          : await handleApi(request, env, ctx);
+        response.headers.set("Cache-Control", "private, no-store");
+        response.headers.delete("Access-Control-Allow-Origin");
+        response.headers.set("X-Content-Type-Options", "nosniff");
+        if (stream) response.headers.set("Content-Security-Policy", "sandbox; default-src 'none'");
+        return response;
       } catch (error) {
         console.error("unhandled API error", error);
         return json({ error: "Internal server error" }, { status: 500 });

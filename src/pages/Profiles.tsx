@@ -1,3 +1,5 @@
+import { AccountSettings } from "./Account";
+import { signOut } from "../core/account";
 import { useState, useSyncExternalStore } from "react";
 import {
   activeProfile,
@@ -71,6 +73,7 @@ export function Profiles({ managing }: { managing: boolean }) {
       >
         {managing ? "Done" : "Manage profiles"}
       </button>
+      <button className="text-link" type="button" onClick={signOut}>Sign out</button>
     </div>
   );
 }
@@ -103,6 +106,7 @@ export function ProfileMenu() {
         <Icon name="tune" />
         <span>Settings</span>
       </a>
+      <button className="menu-item" onClick={signOut}>Sign out</button>
       <button className="menu-item menu-item--keys" type="button" data-action="shortcuts">
         <Icon name="info" />
         <span>Keyboard shortcuts</span>
@@ -140,13 +144,14 @@ function ClearRow({ label, count, kind }: { label: string; count: number; kind: 
     </div>
   );
 }
-const autoplayNext = () => preferences().autoplayNext;
+
 export function Settings() {
-  const autoplay = useSyncExternalStore(subscribe, autoplayNext, autoplayNext);
+  const { autoplayNext: autoplay, bestQuality } = useSyncExternalStore(subscribe, preferences, preferences);
   return (
     <>
       <PageHead title="Settings" sub={profiles().length > 1 ? `Profile: ${activeProfile().name}` : ""} />
       <div className="settings">
+        <AccountSettings />
         <section>
           <h2>Playback</h2>
           <label className="setting">
@@ -162,11 +167,19 @@ export function Settings() {
               checked={autoplay}
             />
           </label>
+          <label className="setting">
+            <span>
+              <b>Prefer highest quality</b>
+              <span>Wait for all sources and try the highest resolution first. Leave off for faster automatic selection.</span>
+            </span>
+            <input className="switch" type="checkbox" role="switch" checked={bestQuality}
+              onChange={event => setPreferences({ bestQuality: event.target.checked })} />
+          </label>
         </section>
         <section>
           <h2>Your data</h2>
           <p className="settings-note">
-            Streluxe has no accounts. What you save stays in this browser, and clearing it can’t be undone.
+            Changes sync to this profile across devices. Clearing data can’t be undone.
           </p>
           <ClearRow label="Watch history" count={Object.keys(readHistory()).length} kind="progress" />
           <ClearRow label="Ratings" count={Object.keys(readRatings()).length} kind="ratings" />

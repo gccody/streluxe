@@ -90,7 +90,6 @@ export interface WatchStream {
   qualityLabel: string;
   format: StreamFormat;
   playUrl: string;
-  url: string;
   size: number | null;
   duration: number | null;
   bandwidth: number | null;
@@ -111,6 +110,7 @@ export interface WatchResponse {
   episode: number | null;
   title: string | null;
   streams: WatchStream[];
+  partial?: boolean;
   errors: SourceError[];
   cached: boolean;
   resolvedAt: number;

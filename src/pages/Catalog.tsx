@@ -179,7 +179,7 @@ export function MyList({
         <PageHead title="My List" />
         <Empty
           title="Nothing saved yet"
-          text="Add films and shows with the + button and they’ll wait for you here, in this browser."
+          text="Add films and shows with the + button and they’ll wait for you here on all your devices."
         />
         {(!suggestions || suggestions.length > 0) && (
           <>
@@ -193,7 +193,7 @@ export function MyList({
   const chips = typeChips(list, filter, (type) => listPath(type, sort));
   return (
     <>
-      <PageHead title="My List" sub={plural(list.length, "title") + " saved in this browser"}>
+      <PageHead title="My List" sub={plural(list.length, "title") + " saved to your profile"}>
         {(chips || list.length > 3) && (
           <>
             {chips}
