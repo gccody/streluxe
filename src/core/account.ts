@@ -7,13 +7,13 @@ export class AccountError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
 }
 
-export async function accountRequest<T>(action: string, data?: Record<string, unknown>): Promise<T> {
+export async function accountRequest<T>(action: string, data?: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
   const result = await request("/api/account/" + action, data ? {
-    method: "POST",
+    signal, method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...data, account: viewer?.id }),
     keepalive: action === "data" && JSON.stringify(data).length < 15000,
-  } : {});
+  } : { signal });
   const body = await result.json();
   if (!result.ok) {
     if (result.status === 401 && viewer) restart();
@@ -29,10 +29,11 @@ export function savedValue(field: string) {
   return rows.get(field)?.value ?? "null";
 }
 
-export async function connect(account: Account, changed: (fields: string[]) => void) {
+export async function connect(account: Account, changed: (fields: string[]) => void, signal?: AbortSignal) {
   viewer = account;
   async function refresh() {
-    const data = await accountRequest<{ id: string; rows: Row[] }>("data");
+    const data = await accountRequest<{ id: string; rows: Row[] }>("data", undefined, signal);
+    if (signal?.aborted) return;
     if (data.id !== account.id) return restart();
     const updated: string[] = [];
     for (const row of data.rows) {
@@ -43,7 +44,7 @@ export async function connect(account: Account, changed: (fields: string[]) => v
     if (updated.length) changed(updated);
   }
   await refresh();
-  onReturn(() => void refresh().catch(() => syncError()));
+  if (!signal?.aborted) onReturn(() => void refresh().catch(() => syncError()), signal);
 }
 
 function syncError(error?: unknown) {

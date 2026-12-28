@@ -17,13 +17,13 @@ export function restart(): void {
 }
 
 /** The viewer came back after being away, so another device may have made changes. */
-export function onReturn(refresh: () => void): void {
+export function onReturn(refresh: () => void, signal?: AbortSignal): void {
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) refresh();
-  });
+  }, { signal });
   window.addEventListener("pageshow", event => {
     if (event.persisted) location.reload();
-  });
+  }, { signal });
 }
 
 export function warnSync(message: string): void {

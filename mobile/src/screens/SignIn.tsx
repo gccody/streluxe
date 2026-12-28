@@ -5,6 +5,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, TextInput, type
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Button, T } from "@/components/ui";
 import { cookieFrom, invitationFrom, serverFrom } from "@/core/address";
+import { ConnectionTimeout, withDeadline } from "@/core/deadline";
 import { saveSession, session } from "@/core/session";
 import { color, font, PAD, RADIUS } from "@/theme";
 
@@ -21,15 +22,17 @@ function Field({ label, ...input }: TextInputProps & { label: string }) {
 }
 
 async function exchange(server: string, action: "login" | "accept", secret: string) {
-  let answer: Response;
-  try {
-    answer = await fetch(`${server}/api/account/${action}`, {
-      method: "POST", credentials: "omit", headers: { "Content-Type": "application/json", Origin: server }, body: JSON.stringify({ secret }),
+  const { answer, body } = await withDeadline(async (signal) => {
+    const answer = await fetch(`${server}/api/account/${action}`, {
+      method: "POST", credentials: "omit", signal,
+      headers: { "Content-Type": "application/json", Origin: server }, body: JSON.stringify({ secret }),
     });
-  } catch {
+    const body = (await answer.json().catch(() => null)) as { key?: string | null; error?: string } | null;
+    return { answer, body };
+  }).catch((error) => {
+    if (error instanceof ConnectionTimeout) throw error;
     throw new Error("That address couldn’t be reached. Check it and your connection.");
-  }
-  const body = (await answer.json().catch(() => null)) as { key?: string | null; error?: string } | null;
+  });
   if (!body) throw new Error("There’s no Streluxe at that address.");
   if (!answer.ok) throw new Error(body.error ?? "Signing in didn’t work.");
   const cookie = cookieFrom(answer.headers.get("set-cookie"));
@@ -51,6 +54,7 @@ export function SignIn({ onDone }: { onDone: () => void }) {
   const invitation = invitationFrom(secret) ?? invitationFrom(address);
 
   async function submit() {
+    if (busy) return;
     setError("");
     const server = invitation?.server ?? serverFrom(address);
     if (!server) return setError("Enter the address of your Streluxe site.");
@@ -93,11 +97,11 @@ export function SignIn({ onDone }: { onDone: () => void }) {
                 : "Streluxe is invite only. If you’re new here, paste the invitation link from the owner."}
             </T>
             <Field
-              label="Site address" value={address} onChangeText={setAddress} placeholder="streluxe.example" keyboardType="url"
+              label="Site address" editable={!busy} value={address} onChangeText={setAddress} placeholder="streluxe.example" keyboardType="url"
               textContentType="URL" returnKeyType="next"
             />
             <Field
-              label="Sign-in key or invitation link" value={secret} onChangeText={setSecret} placeholder="Paste it here"
+              label="Sign-in key or invitation link" editable={!busy} value={secret} onChangeText={setSecret} placeholder="Paste it here"
               secureTextEntry autoComplete="current-password" textContentType="password" returnKeyType="go" onSubmitEditing={submit}
             />
             {error !== "" && <T accessibilityRole="alert" tint="#ff8a8a">{error}</T>}

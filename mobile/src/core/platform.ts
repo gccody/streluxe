@@ -59,10 +59,11 @@ export async function leave(): Promise<void> {
   restart();
 }
 
-export function onReturn(refresh: () => void): void {
-  AppState.addEventListener("change", (state) => {
+export function onReturn(refresh: () => void, signal?: AbortSignal): void {
+  const subscription = AppState.addEventListener("change", (state) => {
     if (state === "active") refresh();
   });
+  signal?.addEventListener("abort", () => subscription.remove(), { once: true });
 }
 
 let warn: (message: string) => void = () => {};
