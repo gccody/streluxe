@@ -1,0 +1,199 @@
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
+import { recovery } from "../../src/player/resolution";
+import type { WatchResponse, WatchStream } from "../../shared/types";
+import { choosePicture, createController, sounds, type PlayerDeps } from "../src/player/controller";
+
+const stream = (id: number, extra: Partial<WatchStream> = {}): WatchStream => ({
+  id, source: "s" + id, provider: "Provider " + id, label: "", quality: 1080, qualityLabel: "1080p", format: "mkv",
+  playUrl: "/api/stream/" + id, size: null, duration: null, bandwidth: null, width: null, height: null, checkedAt: 0, ...extra,
+});
+const response = (streams: WatchStream[], partial = false) => ({ streams, partial, errors: [] }) as unknown as WatchResponse;
+const video = [{ id: 1, type: "video", selected: true, "demux-h": 1080 }, { id: 1, type: "audio", selected: true }];
+const request = { mediaType: "movie", id: 1, season: null, episode: null } as const;
+const settled = () => new Promise<void>((resolve) => process.nextTick(resolve));
+
+function setup(options: { streams?: WatchStream[]; at?: number; partial?: boolean } = {}) {
+  const calls: [string, ...unknown[]][] = [];
+  const world = { online: true, now: 0, at: options.at ?? 0, resolved: 0 };
+  const native = new Proxy({}, {
+    get: (_, name: string) => (...args: unknown[]) => { calls.push([name, ...args]); return Promise.resolve(); },
+  });
+  const deps: PlayerDeps = {
+    native: () => native as never,
+    async *resolve() { world.resolved++; yield response(options.streams ?? [stream(1), stream(2)], options.partial); },
+    source: (s) => ({ uri: s.playUrl, cookie: null, speed: 1, title: "", subtitle: "", artwork: null }),
+    startPosition: () => world.at, online: () => world.online, explain: () => "why", now: () => world.now, patience: () => 6000,
+    recovery,
+    metric: (s, event) => void calls.push(["metric", s.id, event]), record: () => {}, save: () => void calls.push(["save"]),
+    settle: () => {}, resumed: (at) => void calls.push(["resumed", at]), finished: () => void calls.push(["finished"]),
+  };
+  const player = createController(deps);
+  const loads = () => calls.filter(([name]) => name === "load").map(([, source]) => source as { id: number; uri: string; startAt: number });
+  const last = () => loads().at(-1)!;
+  const ready = (tracks: unknown[] = video, duration = 3600) => player.ready({
+    id: last().id, duration, position: last().startAt, width: 1920, height: 1080, container: "matroska",
+    videoCodec: "hevc", audioCodec: "dts", decoder: "no", tracks: JSON.stringify(tracks),
+  });
+  const status = (patch: object) => player.status({ id: last().id, paused: false, buffering: false, ended: false, width: 0, height: 0, ...patch });
+  return { player, calls, world, loads, last, ready, status, names: () => calls.map(([name]) => name) };
+}
+
+beforeEach(() => void jest.useFakeTimers());
+afterEach(() => void jest.useRealTimers());
+
+describe("playback", () => {
+  test("plays the first source from where the viewer left off", async () => {
+    const t = setup({ at: 120 });
+    await t.player.open(request);
+    expect(t.last()).toMatchObject({ uri: "/api/stream/1", startAt: 120 });
+    t.ready();
+    expect(t.player.getState()).toMatchObject({ phase: "ready", duration: 3600 });
+    expect(t.calls).toContainEqual(["resumed", 120]);
+    expect(t.calls).toContainEqual(["metric", 1, "started"]);
+  });
+
+  test("starts over when the source is shorter than the saved place", async () => {
+    const t = setup({ at: 3598 });
+    await t.player.open(request);
+    t.ready();
+    expect(t.calls).toContainEqual(["seek", 0]);
+    expect(t.names()).not.toContain("resumed");
+  });
+
+  test("goes to the next source after a failure, keeping the place, then gives up", async () => {
+    const t = setup();
+    await t.player.open(request);
+    const first = t.last().id;
+    t.ready();
+    t.player.progress({ id: first, position: 500, duration: 3600, buffered: 510 });
+    t.player.failed({ id: first, message: "" });
+    expect(t.last()).toMatchObject({ uri: "/api/stream/2", startAt: 500 });
+    // The first one speaking up again changes nothing.
+    t.player.failed({ id: first, message: "" });
+    expect(t.loads()).toHaveLength(2);
+    t.player.failed({ id: t.last().id, message: "" });
+    expect(t.player.getState()).toMatchObject({ phase: "failed", title: "Playback stopped" });
+  });
+
+  test("a source that is too slow is left for the next", async () => {
+    const t = setup();
+    await t.player.open(request);
+    jest.advanceTimersByTime(6001);
+    expect(t.last().uri).toBe("/api/stream/2");
+  });
+
+  test("sound without a picture counts as a failure", async () => {
+    const t = setup();
+    await t.player.open(request);
+    t.ready([{ id: 1, type: "audio" }, { id: 1, type: "video", albumart: true }]);
+    expect(t.last().uri).toBe("/api/stream/2");
+  });
+
+  test("a source chosen by hand isn't replaced", async () => {
+    const t = setup();
+    await t.player.open(request);
+    t.ready();
+    t.player.choose(0);
+    t.player.failed({ id: t.last().id, message: "" });
+    expect(t.player.getState()).toMatchObject({ phase: "failed", title: "This source won’t play" });
+  });
+
+  test("offline, it waits and goes on from the same place", async () => {
+    const t = setup();
+    await t.player.open(request);
+    t.ready();
+    t.player.progress({ id: t.last().id, position: 77, duration: 3600, buffered: 80 });
+    t.world.online = false;
+    t.player.failed({ id: t.last().id, message: "" });
+    expect(t.player.getState().phase).toBe("offline");
+    t.world.online = true;
+    t.player.reconnected();
+    expect(t.last()).toMatchObject({ uri: "/api/stream/1", startAt: 77 });
+  });
+
+  test("an end that comes too early is a broken connection", async () => {
+    const t = setup();
+    await t.player.open(request);
+    t.ready();
+    t.player.ended({ id: t.last().id, position: 900, duration: 3600 });
+    expect(t.last()).toMatchObject({ uri: "/api/stream/2", startAt: 900 });
+    t.ready();
+    t.player.ended({ id: t.last().id, position: 3599, duration: 3600 });
+    expect(t.player.getState().phase).toBe("ended");
+    expect(t.names()).toContain("finished");
+  });
+
+  test("two stalls bring a smaller picture, a jump doesn't count", async () => {
+    const t = setup();
+    await t.player.open(request);
+    t.ready([
+      { id: 1, type: "video", "demux-h": 480 }, { id: 2, type: "video", "demux-h": 1080, selected: true },
+      { id: 3, type: "video", "demux-h": 720 }, { id: 1, type: "audio" },
+    ]);
+    const stall = (now: number) => { t.world.now = now; t.status({ buffering: true }); t.status({ buffering: false }); };
+    t.world.now = 1000;
+    t.player.seek(100);
+    stall(2000);
+    stall(20_000);
+    expect(t.names()).not.toContain("selectTrack");
+    stall(40_000);
+    expect(t.calls).toContainEqual(["selectTrack", "video", 3]);
+  });
+
+  test("a picture that stands still too long is given up, but not while paused", async () => {
+    const t = setup();
+    await t.player.open(request);
+    t.ready();
+    t.status({ buffering: true, paused: true });
+    jest.advanceTimersByTime(20_000);
+    expect(t.loads()).toHaveLength(1);
+    t.status({ buffering: true });
+    jest.advanceTimersByTime(12_001);
+    expect(t.loads()).toHaveLength(2);
+  });
+
+  test("nothing found", async () => {
+    const t = setup({ streams: [] });
+    await t.player.open(request);
+    await settled();
+    expect(t.player.getState()).toMatchObject({ phase: "failed", title: "Nothing to play yet" });
+  });
+
+  test("closing stops the player and ignores what comes after", async () => {
+    const t = setup();
+    await t.player.open(request);
+    const { id } = t.last();
+    t.player.close();
+    t.player.failed({ id, message: "" });
+    expect(t.loads()).toHaveLength(1);
+    expect(t.names().at(-1)).toBe("stop");
+  });
+});
+
+describe("streams in several sizes", () => {
+  const track = (id: number, type: "video" | "audio", program: number[], extra = {}) => ({ id, type, "program-ids": program, ...extra });
+  const picked = (tracks: ReturnType<typeof track>[], picture: number) => {
+    const calls: unknown[][] = [];
+    const native = { selectTrack: (...args: unknown[]) => { calls.push(args); return Promise.resolve(); } };
+    choosePicture(native, tracks, tracks.find((t) => t.type === "video" && t.id === picture)!);
+    return calls;
+  };
+
+  test("the sound follows the picture when each size has its own", () => {
+    const tracks = [
+      track(1, "video", [0], { selected: true }), track(1, "audio", [0], { selected: true, lang: "en" }),
+      track(2, "video", [1]), track(2, "audio", [1], { lang: "es" }), track(3, "audio", [1], { lang: "en" }),
+    ];
+    expect(sounds(tracks).map((t) => t.id)).toEqual([1]);
+    expect(picked(tracks, 2)).toEqual([["video", 2], ["audio", 3]]);
+  });
+
+  test("shared sound stays as it is", () => {
+    const tracks = [
+      track(1, "video", [0], { selected: true }), track(2, "video", [1]),
+      track(1, "audio", [0, 1], { lang: "en" }), track(2, "audio", [0, 1], { selected: true, lang: "es" }),
+    ];
+    expect(sounds(tracks)).toHaveLength(2);
+    expect(picked(tracks, 2)).toEqual([["video", 2]]);
+  });
+});

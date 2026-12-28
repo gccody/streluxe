@@ -1,0 +1,23 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.streluxeplayer'
+version = '0.1.0'
+
+android {
+  namespace 'expo.modules.streluxeplayer'
+  defaultConfig {
+    // libmpv needs Android 8, which is also where Picture in Picture starts.
+    minSdkVersion 26
+    versionCode 1
+    versionName '0.1.0'
+  }
+}
+
+dependencies {
+  implementation 'androidx.activity:activity:1.8.1'
+  // mpv with FFmpeg, dav1d and libass. Licensed GPL-3.0-or-later.
+  implementation 'dev.jdtech.mpv:libmpv:1.1.0'
+}

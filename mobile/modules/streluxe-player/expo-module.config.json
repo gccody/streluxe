@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["PlayerModule"], "podspecPath": "ios/StreluxePlayer.podspec" },
+  "android": { "modules": ["expo.modules.streluxeplayer.PlayerModule"] }
+}
