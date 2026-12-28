@@ -104,10 +104,10 @@ export function createDialog(
     render(item, detail);
     root.firstElementChild?.classList.toggle("is-entering", animate);
     dialogEl()?.focus({ preventScroll: true });
-    if (detail) return;
+    if (detail) { remember(detail.recommendations ?? []); return; }
     fetchTitle(mediaType, id)
       .then((loaded) => {
-        remember([loaded]);
+        remember([...(loaded.recommendations ?? []), loaded]);
         if (now === turn) render(loaded, loaded);
       })
       .catch((error: unknown) => {

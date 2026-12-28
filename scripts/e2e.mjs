@@ -20,6 +20,10 @@ const env = { ...process.env, STRELUXE_TEST_STATE: state, WRANGLER_HIDE_BANNER: 
 let server, browser;
 try {
   execFileSync(wrangler, ["d1","migrations","apply","streluxe-db","--local","--persist-to",state], { env });
+  execFileSync(wrangler, ["d1","execute","streluxe-db","--local","--persist-to",state,"--command",
+    `INSERT INTO streams (id,media_key,media_type,tmdb_id,source,provider,url,checked_at,created_at,updated_at)
+      VALUES (1,'test','movie',1,'broken','Fixture','https://test.invalid/1',1,1,1),
+             (2,'test','movie',1,'working','Fixture','https://test.invalid/2',1,1,1)`], {env});
   const owner = execFileSync("node", ["scripts/owner.mjs",origin], { env, encoding:"utf8" }).trim().split("\n").at(-1);
   server = spawn(wrangler, ["dev","--port",port,"--persist-to",state,"--var","TMDB_API_KEY:", "--var","TMDB_READ_TOKEN:"],
     { env, detached:true, stdio:["ignore","pipe","inherit"] });
@@ -74,7 +78,7 @@ try {
   assert.equal(await button(member,"Create invite").count(),0);
   assert.equal(await member.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
   const saved = member.waitForResponse(res => res.url().endsWith("/account/data") && res.request().method() === "POST");
-  await member.getByRole("switch").first().click();
+  await member.getByRole("switch",{name:/Play the next/}).click();
   assert.equal((await saved).status(),200);
   assert.equal((await memberPost("data",{field:"prefs",revision:0,value:{}})).status(),409);
   const second = await open();
@@ -82,14 +86,28 @@ try {
   await second.getByLabel("Sign-in key").fill(key);
   await button(second,"Sign in").click();
   await second.waitForSelector(".settings");
-  assert.equal(await second.getByRole("switch").first().isChecked(),false);
-  assert.equal(await admin.getByRole("switch").first().isChecked(),true);
+  assert.equal(await second.getByRole("switch",{name:/Play the next/}).isChecked(),false);
+  assert.equal(await admin.getByRole("switch",{name:/Play the next/}).isChecked(),true);
   console.log("Invitation, login, authorization, isolation and cross-device sync passed");
+  assert.equal((await second.request.get(origin + "/api/account/metrics")).status(),403);
+  await second.getByRole("switch",{name:/TV mode/}).click();
+  await second.reload();
+  await second.waitForSelector("html.tv .settings");
+  await second.locator("#profile-button").focus();
+  await second.keyboard.press("ArrowLeft");
+  assert.notEqual(await second.evaluate(() => document.activeElement.id),"profile-button");
+  await second.keyboard.press("Escape");
+  await second.waitForURL(origin+"/");
+  await second.goto(origin + "/settings");
   await button(second,"Sign out").click();
   await second.getByLabel("Sign-in key").waitFor();
   assert.equal((await second.request.get(origin + "/api/home")).status(),401);
 
   await member.goto(origin + "/search?q=breaking");
+  await member.locator('#content a[href^="/title/tv/1396"]').first().waitFor();
+  await member.getByLabel("Year",{exact:true}).selectOption("2008");
+  await member.getByLabel("Runtime",{exact:true}).selectOption("short");
+  await button(member,"Reset filters").click();
   await member.locator('#content a[href^="/title/tv/1396"]').first().click();
   await member.locator('#dialog-root a[href="/watch/tv/1396/1/1"]').first().waitFor();
   const video = join(state,"test.webm");
@@ -109,6 +127,10 @@ try {
   await member.waitForFunction(() => document.querySelector("video")?.currentTime > 0);
   assert.ok((await member.locator("video").evaluate(v => v.currentSrc)).endsWith("/working.webm"));
   assert.equal(await member.evaluate(() => performance.getEntriesByName("streluxe:play-to-playing").length),1);
+  await member.keyboard.press("s");
+  await member.locator("[data-speed='1.5']").click();
+  assert.equal(await member.locator("video").evaluate(v => v.playbackRate),1.5);
+  await member.keyboard.press("Escape");
   const progress = member.waitForResponse(res => res.url().endsWith("/account/data") &&
     res.request().postDataJSON()?.field === "progress");
   await member.locator("video").evaluate(v => { v.currentTime = 65; });
@@ -117,7 +139,30 @@ try {
   assert.equal((await progress).status(),200);
   await member.reload();
   await member.waitForFunction(() => document.querySelector("video")?.currentTime >= 64);
+  await member.setViewportSize({width:1920,height:1080});
+  await member.goto(origin + "/settings");
+  await member.getByRole("switch",{name:/TV mode/}).click();
+  await member.goto(origin + "/watch/tv/1396/1/1");
+  await member.waitForFunction(() => document.querySelector("video")?.currentTime >= 64);
+  await member.keyboard.press("ArrowDown");
+  await member.waitForSelector("[data-do=toggle]:focus");
+  await member.keyboard.press("Enter");
+  await member.waitForFunction(() => document.querySelector("video")?.paused);
+  await member.keyboard.press("ArrowRight");
+  assert.notEqual(await member.evaluate(() => document.activeElement.dataset.do),"toggle");
+  await member.keyboard.press("Escape");
+  await member.waitForFunction(() => !document.querySelector("video"));
   console.log("Mobile search, episode selection, fallback and resume passed");
+  await button(admin,"Refresh").click();
+  await admin.locator(".metrics-table").getByText("working").waitFor();
+  await admin.locator(".metrics-table").getByText("broken").waitFor();
+  await member.route("**/api/title/tv/1396", async route => {
+    const response = await route.fetch();
+    await route.fulfill({json:{...await response.json(),nextAir:{season:6,episode:1,date:"2099-01-05",name:"Schedule fixture"}}});
+  });
+  await member.goto(origin + "/new?tab=upcoming");
+  await member.getByText(/Schedule fixture/).waitFor();
+  console.log("TV controls, filters, player options, metrics and episode schedule passed");
   admin.on("dialog", d => d.accept());
   await button(admin,"Revoke").click();
   await admin.getByText("Revoked",{exact:true}).waitFor();

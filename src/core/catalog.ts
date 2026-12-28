@@ -139,7 +139,11 @@ function taste(): Taste {
     for (const part of genreParts(item)) weights.set(part, (weights.get(part) ?? 0) + weight);
   };
   for (const item of readList()) add(item, 1);
-  for (const record of Object.values(readHistory())) add(record.item, 1.5);
+  for (const record of Object.values(readHistory())) {
+    const days = Math.max(0, Date.now() - record.updatedAt) / 86400000;
+    const completed = Object.values(record.parts).some(part => part.done);
+    add(record.item, (completed ? 2 : 1) / (1 + days / 90));
+  }
   for (const { item, rating } of Object.values(readRatings())) add(item, RATING_WEIGHT[rating]);
   return { weights, strongest: Math.max(0, ...weights.values()), signals: counted.size };
 }
@@ -225,7 +229,7 @@ function becauseRow(): PageRow | null {
     .map((entry) => ({ item: entry.item, reason: "liked" }));
   for (const { item, reason } of [...watched, ...liked]) {
     if (ratingOf(item.mediaType, item.id) === "down") continue;
-    const items = similarTo(item, 18);
+    const items = similarTo(item, 30).filter(t => !readHistory()[titleKey(t.mediaType,t.id)]).slice(0,18);
     if (items.length < ROW_MINIMUM) continue;
     return {
       id: "because",
@@ -241,13 +245,22 @@ function becauseRow(): PageRow | null {
 function picksRow(): PageRow | null {
   const match = matcher();
   const history = readHistory();
-  const items = allTitles()
+  const candidates = allTitles()
     .filter((item) => !history[titleKey(item.mediaType, item.id)])
     .map((item) => ({ item, score: match(item) ?? 0 }))
     .filter(({ score }) => score >= 70)
     .sort((a, b) => b.score - a.score)
-    .slice(0, 20)
     .map(({ item }) => item);
+  // Keep related franchises together on their own page and vary the first screen.
+  const items: TitleSummary[] = [];
+  const seen = new Set<string>();
+  for (const item of candidates) {
+    const series = franchise(item.title);
+    if (seen.has(series)) continue;
+    seen.add(series);
+    items.push(item);
+    if (items.length === 20) break;
+  }
   if (items.length < ROW_MINIMUM) return null;
   return { id: "picks", title: "Top Picks for You", style: "poster", items, href: "/browse/picks" };
 }

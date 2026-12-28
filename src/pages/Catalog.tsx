@@ -1,3 +1,4 @@
+import { Upcoming } from "./Discovery";
 import type { MediaType, TitleSummary } from "../../shared/types";
 import {
   genresOf,
@@ -153,13 +154,14 @@ export function Feed({ tab }: { tab: FeedTab }) {
           <Chip href={feedPath("top")} current={tab === "top"}>
             Top 10 this week
           </Chip>
+          <Chip href={feedPath("upcoming")} current={tab === "upcoming"}>Upcoming episodes</Chip>
         </nav>
       </PageHead>
-      <div className="feed">
+      {tab === "upcoming" ? <Upcoming /> : <div className="feed">
         {items.map((item, i) => (
           <FeedItem key={keyOf(item)} item={item} position={tab === "top" ? i + 1 : null} />
         ))}
-      </div>
+      </div>}
     </>
   );
 }

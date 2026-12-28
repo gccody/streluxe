@@ -1,5 +1,5 @@
 import { viewer, persist, savedValue } from "./account";
-import type { MediaType, SeasonSummary, TitleSummary } from "../../shared/types";
+import type { MediaType, SeasonSummary, TitleSummary, TitleDetail } from "../../shared/types";
 import type { Track } from "../player/tracks";
 
 /**
@@ -341,6 +341,16 @@ export function seasonLengths(seasons: SeasonSummary[]): SeasonLength[] {
     .filter((season) => season.episodeCount > 0)
     .map((season) => ({ number: season.seasonNumber, episodes: season.episodeCount }))
     .sort((a, b) => a.number - b.number);
+}
+
+/** Exclude scheduled episodes until the air date, including later seasons. */
+export function releasedSeasons(detail: TitleDetail): SeasonLength[] {
+  const seasons = seasonLengths(detail.seasons);
+  const next = detail.nextAir;
+  if (!next || new Date(next.date + "T00:00:00").getTime() <= Date.now()) return seasons;
+  return seasons.filter(s => s.number <= next.season)
+    .map(s => s.number === next.season ? { ...s, episodes: Math.min(s.episodes, next.episode - 1) } : s)
+    .filter(s => s.episodes > 0);
 }
 
 export function nextEpisode(seasons: SeasonLength[], current: Episode): Episode | null {

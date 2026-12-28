@@ -1,5 +1,7 @@
+import { useEffect, useState } from "react";
+import { getJson } from "../core/api";
 import type { TitleSummary } from "../../shared/types";
-import { genreIndex, genreMatch, genreTitle, ofType, similarTo, topTen } from "../core/catalog";
+import { allTitles, genresOf, sortTitles, genreIndex, genreMatch, genreTitle, ofType, similarTo, topTen } from "../core/catalog";
 import { searchPath, type TypeFilter } from "../core/router";
 import { recentSearches } from "../core/store";
 import { plural } from "../components/ui";
@@ -8,6 +10,7 @@ import { Chip, Empty, PageHead, Retry, typeChips } from "../components/Page";
 import { Icon } from "../components/Title";
 
 export interface SearchState {
+  people?: { name: string; id: number }[];
   query: string;
   results: TitleSummary[];
   loading: boolean;
@@ -30,7 +33,7 @@ function SearchStart({ loading }: { loading: boolean }) {
   const genres = genreIndex();
   return (
     <>
-      <PageHead title="Search" sub="Find films and TV shows by title or genre." />
+
       {recent.length > 0 && (
         <section className="search-section">
           <div className="grid-head">
@@ -89,13 +92,63 @@ export function Search({
   catalogLoading: boolean;
 }) {
   const { query, results, loading, error } = state;
-  if (!query) return <SearchStart loading={catalogLoading} />;
-  const status = loading ? "Searching…" : error ? "" : plural(results.length, "result");
-  const head = (
-    <PageHead title={`“${query}”`} sub={status}>
-      {typeChips(results, filter, (type) => searchPath(query, type))}
+  const genre = genreMatch(query);
+  const available = !query ? allTitles() : genre ? [...new Map([...genre.items,...results].map(t => [keyOf(t),t])).values()] : results;
+  const [filters, set] = useState<Record<string,string>>({});
+  const [lengths, setLengths] = useState<Record<string,number>>({});
+  const active = Object.values(filters).some(Boolean);
+  const pool = ofType(available,filter).filter(t =>
+    (!filters.year || t.year === filters.year) && (!filters.genre || t.genres.includes(filters.genre)) &&
+    (!filters.language || t.language === filters.language) && t.voteAverage >= Number(filters.rating || 0));
+  const lookup = filters.runtime && !loading ? pool.map(t => t.mediaType + "/" + t.id).join(",") : "";
+  useEffect(() => {
+    if (!lookup) return;
+    const controller = new AbortController();
+    const queue = lookup.split(",").filter(k => lengths[k] === undefined);
+    async function read() {
+      while (queue.length && !controller.signal.aborted) {
+        const id = queue.shift()!;
+        const runtime = await getJson<number>("/api/runtime/" + id,controller.signal).catch(() => 0);
+        if (!controller.signal.aborted) setLengths(old => ({...old,[id]:runtime}));
+      }
+    }
+    void Promise.all([read(),read(),read()]);
+    return () => controller.abort();
+  },[lookup]);
+  const checking = lookup && pool.some(t => lengths[t.mediaType + "/" + t.id] === undefined);
+  const shown = sortTitles(pool.filter(t => {
+    if (!filters.runtime) return true;
+    const min = lengths[t.mediaType + "/" + t.id] ?? 0;
+    return min > 0 && (filters.runtime === "short" ? min < 90 : filters.runtime === "long" ? min >= 120 : min >= 90 && min < 120);
+  }), filters.sort === "rating" || filters.sort === "newest" || filters.sort === "az" ? filters.sort : "suggested");
+  const status = loading ? "Searching…" : checking ? "Checking runtimes…" : error ? "" :
+    !query && !active ? "Find films, shows and people." : plural(shown.length, "result");
+  const options = (values: string[]) => Object.fromEntries(values.map(value => [value,value]));
+  const languages = new Intl.DisplayNames(["en"], {type:"language"});
+  function select(name: string,label: string,values: Record<string,string>) {
+    return <label>{label}<select aria-label={label} value={filters[name] ?? ""} onChange={event => set({...filters,[name]:event.target.value})}>
+      <option value="">{name === "sort" ? "Suggested" : "Any"}</option>
+      {Object.entries(values).map(([value,text]) => <option key={value} value={value}>{text}</option>)}
+    </select></label>;
+  }
+  const head = <>
+    <PageHead title={query ? `“${query}”` : "Search"} sub={status}>
+      {typeChips(available, filter, (type) => searchPath(query, type))}
     </PageHead>
-  );
+    <div className="filters">
+      {select("genre","Genre",options(genresOf(available)))}
+      {select("year","Year",options(available.flatMap(t => t.year ? [t.year] : [])))}
+      {select("rating","Rating",{"6":"6+","7":"7+","8":"8+","9":"9+"})}
+      {select("language","Original language",Object.fromEntries(available.flatMap(t => t.language && /^[a-z]{2}$/.test(t.language) ? [[t.language,languages.of(t.language) ?? t.language]] : [])))}
+      {select("runtime","Runtime",{short:"Under 90 min",medium:"90–119 min",long:"120+ min"})}
+      {select("sort","Sort by",{rating:"Highest rated",newest:"Newest",az:"A to Z"})}
+      {active && <button className="text-link" onClick={() => set({})}>Reset filters</button>}
+    </div>
+    {!active && !loading && !!state.people?.length && <nav className="people" aria-label="People">
+      {state.people.map(p => <Chip key={p.id} href={`/person/${p.id}`}>{p.name}</Chip>)}
+    </nav>}
+  </>;
+  if (!query && !active && filter === "all") return <>{head}<SearchStart loading={catalogLoading} /></>;
   if (error)
     return (
       <>
@@ -103,8 +156,9 @@ export function Search({
         <Retry title="Search didn’t go through" text={error} action="retry-search" />
       </>
     );
-  const genre = genreMatch(query);
-  const shown = ofType(results, filter);
+  if (active || !query || genre && filter !== "all") return <>{head}
+    {shown.length ? <Grid items={shown} /> : loading || checking ? <GridSkeleton /> :
+      <Empty title="No matches" text="Try fewer filters. Runtime filters exclude titles with unknown lengths." />}</>;
   if (genre)
     return (
       <>
@@ -116,11 +170,11 @@ export function Search({
           </div>
           <Grid items={genre.items} />
         </section>
-        {shown.length > 0 && (
+        {results.length > 0 && (
           <>
             <h2 className="grid-title">Titles with “{query}”</h2>
             <div className={loading ? "is-stale" : ""}>
-              <Grid items={shown} />
+              <Grid items={results} />
             </div>
           </>
         )}
@@ -133,13 +187,14 @@ export function Search({
         <GridSkeleton />
       </>
     );
+  if (!shown.length && state.people?.length) return head;
   if (!shown.length)
     return (
       <>
         {head}
         <Empty
           title={`Nothing called “${query}”`}
-          text="Check the spelling, or try part of the title. Searching for people isn’t possible yet."
+          text="Check the spelling, or try part of the title."
         />
         <Trending />
       </>

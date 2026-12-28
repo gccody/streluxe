@@ -1,3 +1,4 @@
+import { Library } from "../pages/Discovery";
 import type { AppProps } from "./App";
 import type { Page } from "../core/router";
 import { allTitles, browseRows, currentHome, featured, findRow, homeRows, ofType } from "../core/catalog";
@@ -32,6 +33,8 @@ export function pageView(current: Page, { managing, homeError, homeLoading, sear
   const home = currentHome();
   const grid = { layout: "grid" as const };
   switch (current.name) {
+    case "library":
+      return { ...grid, children: <Library key={current.kind + current.id} {...current} /> };
     case "profiles":
       return { ...grid, children: <Profiles managing={managing} /> };
     case "home":
@@ -96,7 +99,7 @@ export function pageView(current: Page, { managing, homeError, homeLoading, sear
     case "search":
       return {
         ...grid,
-        children: <Search state={search} filter={current.filter} catalogLoading={homeLoading} />,
+        children: <Search key={search.query} state={search} filter={current.filter} catalogLoading={homeLoading} />,
       };
     case "settings":
       return { ...grid, children: <Settings /> };

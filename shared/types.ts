@@ -9,6 +9,7 @@ export interface TitleSummary {
   backdropPath: string | null;
   /** Transparent title artwork. Only resolved for featured titles and details. */
   logoPath?: string | null;
+  language?: string;
   year: string | null;
   voteAverage: number;
   genres: string[];
@@ -28,7 +29,14 @@ export interface HomeResponse {
   rows: CatalogRow[];
 }
 
+export interface LibraryPage {
+  name: string;
+  description: string;
+  items: TitleSummary[];
+}
+
 export interface SearchResponse {
+  people?: { id: number; name: string }[];
   results: TitleSummary[];
   source: "tmdb" | "demo";
   notice?: string;
@@ -65,6 +73,10 @@ export interface SeasonSummary {
 }
 
 export interface TitleDetail extends TitleSummary {
+  collection?: { id: number; name: string };
+  directors?: { id: number; name: string }[];
+  recommendations?: TitleSummary[];
+  nextAir?: { date: string; season: number; episode: number; name: string };
   tagline: string;
   status: string;
   releaseDate: string | null;

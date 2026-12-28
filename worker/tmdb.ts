@@ -2,6 +2,7 @@ import type {
   CastMember,
   CatalogRow,
   HomeResponse,
+  LibraryPage,
   MediaType,
   ProviderGroup,
   SearchResponse,
@@ -25,6 +26,8 @@ interface TmdbTitle {
   release_date?: string | null;
   first_air_date?: string | null;
   vote_average?: number;
+  original_language?: string;
+  adult?: boolean;
   genre_ids?: number[];
 }
 
@@ -86,7 +89,11 @@ interface TmdbDetail extends TmdbTitle {
   episode_run_time?: number[];
   number_of_seasons?: number | null;
   genres?: { id: number; name: string }[];
-  credits?: { cast?: TmdbCast[] };
+  credits?: { cast?: TmdbCast[]; crew?: { id: number; name: string; job: string }[] };
+  created_by?: { id: number; name: string }[];
+  recommendations?: TmdbList;
+  belongs_to_collection?: { id: number; name: string };
+  next_episode_to_air?: { air_date?: string; episode_number: number; season_number: number; name?: string };
   seasons?: TmdbSeason[];
   videos?: { results?: TmdbVideo[] };
   "watch/providers"?: { results?: Record<string, TmdbRegionProviders> };
@@ -195,6 +202,7 @@ export function normalizeSummary(
     overview: raw.overview ?? "",
     posterPath: raw.poster_path ?? null,
     backdropPath: raw.backdrop_path ?? null,
+    language: raw.original_language,
     year: yearOf(raw),
     voteAverage: typeof raw.vote_average === "number" ? raw.vote_average : 0,
     genres: (raw.genre_ids ?? []).map((id) => GENRE_NAMES[id]).filter(Boolean),
@@ -230,6 +238,7 @@ function normalizeList(data: TmdbList, fallbackType?: MediaType): TitleSummary[]
   const out: TitleSummary[] = [];
   const seen = new Set<string>();
   for (const item of data.results ?? []) {
+    if (item.adult) continue;
     const normalized = normalizeSummary(item, fallbackType);
     if (!normalized) continue;
     const key = `${normalized.mediaType}:${normalized.id}`;
@@ -291,7 +300,9 @@ export async function tmdbSearch(env: Env, query: string): Promise<SearchRespons
     include_adult: "false",
     page: "1",
   });
-  return { source: "tmdb", results: normalizeList(data).slice(0, 40) };
+  const people = (data.results ?? []).filter(t => t.media_type === "person" && t.name && !t.adult)
+    .map(t => ({ id: t.id, name: t.name! }));
+  return { source: "tmdb", results: normalizeList(data).slice(0, 40), people };
 }
 
 function normalizeProviders(raw: TmdbRegionProviders | undefined): WatchProviders {
@@ -335,7 +346,7 @@ export async function tmdbDetail(
   let raw: TmdbDetail;
   try {
     raw = await tmdbGet<TmdbDetail>(env, `/${mediaType}/${id}`, {
-      append_to_response: "credits,watch/providers,videos,images",
+      append_to_response: "credits,watch/providers,videos,images,recommendations",
       include_image_language: LOGO_LANGUAGES,
     });
   } catch (error) {
@@ -363,6 +374,14 @@ export async function tmdbDetail(
     }));
   return {
     ...summary,
+    recommendations: normalizeList(raw.recommendations ?? {}, mediaType),
+    collection: raw.belongs_to_collection ? { id: raw.belongs_to_collection.id, name: raw.belongs_to_collection.name } : undefined,
+    directors: (mediaType === "tv" ? raw.created_by ?? [] : raw.credits?.crew?.filter(c => c.job === "Director") ?? [])
+      .map(({ id, name }) => ({ id, name })),
+    nextAir: raw.next_episode_to_air?.air_date ? {
+      date: raw.next_episode_to_air.air_date, season: raw.next_episode_to_air.season_number,
+      episode: raw.next_episode_to_air.episode_number, name: raw.next_episode_to_air.name ?? "",
+    } : undefined,
     logoPath: pickLogo(raw.images),
     tagline: raw.tagline ?? "",
     status: raw.status ?? "",
@@ -376,4 +395,25 @@ export async function tmdbDetail(
     seasons: mediaType === "tv" ? seasons : [],
     source: "tmdb",
   };
+}
+
+export async function tmdbLibrary(env: Env, kind: "collection" | "person", id: number): Promise<LibraryPage> {
+  if (kind === "collection") {
+    const data = await tmdbGet<{ name: string; overview?: string; parts: TmdbTitle[] }>(env, "/collection/" + id);
+    const parts = data.parts.sort((a, b) => (a.release_date || "9999").localeCompare(b.release_date || "9999"));
+    return { name: data.name, description: data.overview ?? "", items: normalizeList({ results: parts }, "movie") };
+  }
+  const person = await tmdbGet<{
+    name: string; biography?: string;
+    combined_credits: { cast?: TmdbTitle[]; crew?: (TmdbTitle & { job: string })[] };
+  }>(env, "/person/" + id, { append_to_response: "combined_credits" });
+  const credits = person.combined_credits;
+  const titles = [...(credits.cast ?? []), ...(credits.crew ?? []).filter(t => ["Director","Creator"].includes(t.job))];
+  titles.sort((a, b) => (yearOf(b) ?? "").localeCompare(yearOf(a) ?? ""));
+  return { name: person.name, description: person.biography ?? "", items: normalizeList({ results: titles }) };
+}
+
+export async function tmdbRuntime(env: Env, media: MediaType, id: number) {
+  const raw = await tmdbGet<TmdbDetail>(env, "/" + media + "/" + id);
+  return raw.runtime ?? raw.episode_run_time?.[0] ?? 0;
 }

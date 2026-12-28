@@ -30,6 +30,21 @@ Automatic playback favors compatible streams. Enable **Prefer highest quality** 
   new tab and closed with the Back button.
 - **Invite-only accounts** — Continue Watching, My List, thumbs up and down, match percentages,
   "Top Picks for You" and "Because you watched…" rows, recent searches and up to five profiles. These sync through D1, separately for each account.
+- **Find something to watch** — filter the loaded catalog or search results by genre, year,
+  original language, rating and runtime. Unknown runtimes are excluded when a runtime filter
+  is active. Follow a cast or director link to a filmography, or a movie’s collection link
+  to the franchise in release order. Recommendations combine related TMDB titles with the
+  local catalog, account for recent viewing and exclude thumbs-down ratings.
+- **Upcoming episodes** — open New & Popular → Upcoming episodes for the next scheduled
+  episode of each series in My List or watch history. Dates and credits depend on TMDB.
+- **TV mode** — enable in Settings → Playback, or open `/?tv=1`. Use arrows to move,
+  OK to choose, and Back to leave a screen. The setting stays on this device. Use `/?tv=0`
+  to switch back. Standard player shortcuts are still available.
+- **Playback health** — Settings shows the owner seven days of aggregate D1 counts by
+  source. Startup is measured from player load to the playing event. Source retries count
+  individually, and buffering events exclude seeks. The Worker also times cached and uncached
+  lookups. Client reports are best effort. No account, title, URL or session IDs are stored
+  in the metrics table. The scheduled job prunes expired days.
 - **A full player** — picks up where you left off, counts down to the next episode, asks "Still
   watching?", and has panels for episodes, audio and subtitles, speed, quality and sources, picture
   in picture, media keys, touch gestures and keyboard shortcuts (press `?` for the list). Languages
@@ -167,6 +182,7 @@ overrides the default region only when Cloudflare does not report the visitor's 
 
 ```
 worker/
+  metrics.ts    Daily playback and resolution aggregates
   accounts.ts   Invitations, member access, sessions and viewer data
   index.ts      Worker fetch handler: API routes, caching, TMDB, sources admin, stream proxy
   tmdb.ts       TMDB client + normalization for summaries, lists and details
@@ -194,14 +210,15 @@ src/
   components/   Reusable cards, rows, title actions, episode board and slideshow
   pages/        Catalog, search, profiles and settings
   overlays/     Title details, hover preview, native dialogs and trailers
-  player/       Lazy-loaded player shell, playback controller, subtitles and tracks
+  player/       Controller, playback lifecycle, transport, resolution, panels, gestures, progress and tracks
   styles/       CSS by area, imported by styles/index.css
   manifest.webmanifest  Lets the site be installed as an app
 scripts/
   build.ts      Bun.build frontend bundler, hashed file names, cache headers + static file copy
 migrations/
+  0001_init.sql D1 schema for streams and sources
   0002_accounts.sql Invite-only accounts, sessions and viewer data
-  0001_init.sql D1 schema: streams, resolve_state, list_sources, list_items, list_scans
+  0003_metrics.sql Aggregate playback metrics
 tests/
   *.test.ts     Worker, router, store and catalog tests
   frontend.test.tsx  React rendering and interaction markup tests
@@ -220,6 +237,14 @@ multi-device sync, search, video fallback, resume and revocation, then removes t
 The normal `bun run check` suite requires no browser. Pull requests run the normal checks.
 Only main can migrate or deploy.
 
+### Live playback benchmark
+
+Use a dedicated member account. Set `STRELUXE_BENCHMARK_KEY` privately in the environment
+and run `bun run benchmark https://your-site.example 160 160`. This starts the same silent film twice
+in Chromium and prints lookup and click-to-playing milliseconds. The response identifies whether
+each lookup was cached. The benchmark creates normal playback metrics and signs out afterwards.
+It leaves existing cache entries intact.
+
 ## API
 
 Catalog, watch and stream routes require the session cookie. Account writes are same-origin JSON
@@ -231,7 +256,12 @@ Source administration is separate and requires the configured bearer token.
 | `GET /api/config` | `{ configured, source, region, providers }` |
 | `GET /api/providers` | Built-in stream providers and display names |
 | `GET /api/home` | Hero titles plus catalog rows |
-| `GET /api/search?q=...` | Movies and TV matching a query |
+| `GET /api/search?q=...` | Movies, TV and people matching a query |
+| `GET /api/runtime/:mediaType/:id` | Runtime in minutes, zero when unknown |
+| `GET /api/person/:id` | Biography and credits |
+| `GET /api/collection/:id` | Collection in release order |
+| `GET /api/account/metrics` | Owner-only playback statistics |
+| `POST /api/account/metric` | Authenticated playback event for a known stream |
 | `GET /api/title/:mediaType/:id` | Full detail: metadata, cast, seasons, trailer, watch providers |
 | `GET /api/watch/:mediaType/:id` | Resolve/retrieve streams from all sources and store metadata in D1 |
 | `GET /api/stream/:id` | Signed stream proxy (rewrites HLS playlists; forwards Range for direct files) |

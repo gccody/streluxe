@@ -1,3 +1,4 @@
+import { installRemote } from "./tv";
 import { useState } from "react";
 import { renderInto } from "../components/render";
 import { AccountError, accountRequest, connect, sessionChanged, type Account } from "../core/account";
@@ -56,12 +57,16 @@ function Access({ failed = false }: { failed?: boolean }) {
 }
 
 async function start() {
-  if (invitation) return renderInto(app, <Access />);
+  if (invitation) {
+    installRemote(() => location.replace("/"));
+    return renderInto(app, <Access />);
+  }
   try {
     const account = await accountRequest<Account>("me");
     await connect(account, invalidateFields);
     await import("./main");
   } catch (e) {
+    installRemote(() => history.back());
     renderInto(app, <Access failed={!(e instanceof AccountError && e.status === 401)} />);
   }
 }

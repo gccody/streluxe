@@ -1,3 +1,4 @@
+import { setTV, tvMode } from "../app/tv";
 import { AccountSettings } from "./Account";
 import { signOut } from "../core/account";
 import { useState, useSyncExternalStore } from "react";
@@ -154,6 +155,11 @@ export function Settings() {
         <AccountSettings />
         <section>
           <h2>Playback</h2>
+          <label className="setting">
+            <span><b>TV mode</b><span>Larger controls on this device. Use arrows to move, OK to select and Back to return.</span></span>
+            <input className="switch" type="checkbox" role="switch" defaultChecked={typeof document !== "undefined" && tvMode()}
+              onChange={event => setTV(event.target.checked)} />
+          </label>
           <label className="setting">
             <span>
               <b>Play the next episode</b>

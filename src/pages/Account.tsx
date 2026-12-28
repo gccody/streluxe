@@ -1,3 +1,4 @@
+import { Monitoring } from "./Monitoring";
 import { useEffect, useState } from "react";
 import { accountRequest, signOut, viewer } from "../core/account";
 
@@ -70,6 +71,6 @@ export function AccountSettings() {
         <button className="btn btn--secondary btn--small" onClick={signOut}>Sign out</button>
       </div>
     </section>
-    {viewer.id === "owner" && <Members />}
+    {viewer.id === "owner" && <><Members /><Monitoring /></>}
   </>;
 }

@@ -11,6 +11,7 @@
     "db:migrate": "wrangler d1 migrations apply streluxe-db --remote",
     "db:migrate:local": "wrangler d1 migrations apply streluxe-db --local",
     "test": "bun test",
+    "benchmark": "node scripts/benchmark.mjs",
     "test:e2e": "node scripts/e2e.mjs",
     "typecheck": "tsc -p worker/tsconfig.json && tsc -p src/tsconfig.json",
     "check": "bun run typecheck && bun test && bun run build"

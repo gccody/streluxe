@@ -1,3 +1,4 @@
+import { ratingOf } from "../core/store";
 import { Fragment, useState } from "react";
 import type { TitleSummary, TitleDetail, ProviderGroup } from "../../shared/types";
 import { allTitles, comingDate, genresOf, matcher, ofType, rankOf, similarTo } from "../core/catalog";
@@ -135,6 +136,10 @@ function Facts({ detail }: DetailProps) {
           <dd>{cast}</dd>
         </div>
       )}
+      {detail.collection && <div><dt>Collection</dt><dd><a className="text-link" href={`/collection/${detail.collection.id}`}>{detail.collection.name}</a></dd></div>}
+      {!!detail.directors?.length && <div><dt>{detail.mediaType === "tv" ? "Created by" : "Directed by"}</dt>
+        <dd>{detail.directors.map((person,i) => <span key={person.id}>{i ? ", " : ""}<a className="text-link" href={`/person/${person.id}`}>{person.name}</a></span>)}</dd></div>}
+      {detail.nextAir && <div><dt>Next episode</dt><dd>S{detail.nextAir.season} E{detail.nextAir.episode} · {detail.nextAir.date}</dd></div>}
       {detail.genres.length > 0 && (
         <div>
           <dt>Genres</dt>
@@ -196,7 +201,9 @@ function Episodes({ detail }: DetailProps) {
 }
 
 function Similar({ detail }: DetailProps) {
-  const items = similarTo(detail);
+  const items = [...new Map([...(detail.recommendations ?? []), ...similarTo(detail)]
+    .filter(t => ratingOf(t.mediaType, t.id) !== "down" && keyOf(t) !== keyOf(detail))
+    .map(t => [keyOf(t), t])).values()].slice(0, 9);
   if (items.length < 3) return null;
   return (
     <section className="dialog-section" aria-label="More like this">
@@ -294,7 +301,7 @@ function Cast({ detail }: DetailProps) {
     <section className="dialog-section" aria-label="Cast">
       <h3>Cast</h3>
       <ul className={photos ? "cast" : "cast cast--text"} tabIndex={0}>
-        {detail.cast.map(({ name, profilePath, character }, i) => (
+        {detail.cast.map(({ id, name, profilePath, character }, i) => (
           <li className="cast-member" key={i}>
             {photos && (
               <div className="cast-photo art" style={artStyle({ title: name, id: 0 })}>
@@ -304,7 +311,8 @@ function Cast({ detail }: DetailProps) {
                 )}
               </div>
             )}
-            <span className="cast-name">{name}</span>
+            {detail.source === "tmdb" ? <a className="cast-name text-link" href={`/person/${id}`}>{name}</a>
+              : <span className="cast-name">{name}</span>}
             <span className="cast-role">{character}</span>
           </li>
         ))}

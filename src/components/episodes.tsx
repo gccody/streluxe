@@ -44,6 +44,14 @@ export interface BoardMark extends Episode {
 }
 
 function episodeTile(detail: TitleDetail, season: number, episode: number, mark: BoardMark | null) {
+  const next = detail.nextAir;
+  if (next && new Date(next.date + "T00:00:00").getTime() > Date.now() &&
+      (season > next.season || season === next.season && episode >= next.episode)) {
+    return <li key={episode}><span className="episode" aria-disabled="true">
+      <span className="episode-number">{episode}</span>
+      <span className="episode-note">{season === next.season && episode === next.episode ? next.date : "Upcoming"}</span>
+    </span></li>;
+  }
   const part = partProgress("tv", detail.id, season, episode);
   const here = mark?.season === season && mark.episode === episode;
   const started = part && !part.done && part.position > 0 ? part : null;

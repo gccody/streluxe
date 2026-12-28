@@ -9,7 +9,7 @@ import type { WatchStream } from "../shared/types";
 // Exercise the actual SQL and unique constraints with an isolated SQLite database.
 async function database() {
   const db = new Database(":memory:");
-  for (const file of ["0001_init", "0002_accounts"]) {
+  for (const file of ["0001_init", "0002_accounts", "0003_metrics"]) {
     db.exec(await Bun.file(import.meta.dir + "/../migrations/" + file + ".sql").text());
   }
   const prepare = (sql: string, args: any[] = []) => ({
@@ -110,4 +110,23 @@ test("automatic playback respects compatibility, bandwidth, history and quality 
   recordPlayback(high,4000);
   expect(order(true,100)).toBe(high);
   expect(patience(high)).toBe(12000);
+});
+
+import { dashboard, playbackMetric, resolutionMetric } from "../worker/metrics";
+
+test("monitoring aggregates known streams and never records viewer or title data", async () => {
+  const { db, env } = await database();
+  db.run(`INSERT INTO streams (media_key,media_type,tmdb_id,source,provider,url,checked_at,created_at,updated_at)
+    VALUES ('movie:1234','movie',1234,'commons','Example','https://example.test/private',0,0,0)`);
+  for (const ms of [300,900]) expect(await playbackMetric(env.DB,{ event:"started",stream:1,ms })).toBe(true);
+  expect(await playbackMetric(env.DB,{ event:"started",stream:99,ms:300 })).toBe(false);
+  expect(await playbackMetric(env.DB,{ event:"arbitrary",stream:1,ms:0 })).toBe(false);
+  await resolutionMetric(env.DB,false,false,2000);
+  db.run("INSERT INTO playback_metrics VALUES (date('now','-7 days'),'old','failed',1,0)");
+  const { rows } = await dashboard(env.DB);
+  expect(rows).toEqual([
+    {source:"commons",event:"started",count:2,ms:1200},
+    {source:"uncached",event:"empty",count:1,ms:2000}
+  ]);
+  db.close();
 });

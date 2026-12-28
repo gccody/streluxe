@@ -33,7 +33,7 @@ export function explain(error: unknown): string {
   return "The catalog didn’t answer as expected. Try again in a moment.";
 }
 
-async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+export async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   let res: Response;
   try {
     res = await fetch(url, { signal, headers: { Accept: "application/json" } });

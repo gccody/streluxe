@@ -784,3 +784,36 @@ label.setting {
   background: #731317;
   text-align: center;
 }
+
+.filters, .people, .bio, .schedule { margin: 0 var(--pad) 28px; }
+.filters, .people { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; }
+.filters label { display: grid; gap: 6px; font-size: .9em; color: var(--soft); flex: 1 1 132px; }
+.filters select { min-width: 0; max-width: 100%; font: inherit; color: white; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 12px; }
+.filters button { min-height: 44px; }
+.bio { max-width: 70ch; }
+.bio summary { cursor: pointer; font-weight: 650; }
+.bio p, .schedule p { color: var(--soft); margin: 12px 0; }
+.schedule a { display: flex; align-items: center; gap: 20px; padding: 22px 0; border-bottom: 1px solid var(--line); }
+.schedule strong { font-size: 1.35em; }
+.schedule time { color: var(--soft); min-width: 7em; }
+
+.settings, .settings > section { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.totals { display: grid; grid-template-columns: repeat(auto-fit,minmax(136px,1fr)); gap: 12px; margin: 20px 0; }
+.totals div { background: var(--wash); color: var(--soft); border-radius: 8px; padding: 14px; font-size: .9em; }
+.totals b { display: block; font-size: 1.8em; color: white; }
+.metrics-table { overflow-x: auto; margin-bottom: 12px; }
+.metrics-table table { width: 100%; border-collapse: collapse; white-space: nowrap; }
+.metrics-table :is(th,td) { padding: 12px 8px; text-align: right; border-bottom: 1px solid var(--line); }
+.metrics-table th:first-child { text-align: left; }
+
+html.tv { font-size: clamp(18px, 1.45vw, 32px); --card: clamp(160px,18vw,480px); --card-wide: 29vw; --header-h: max(88px, 5rem); }
+html.tv :is(a,button,input,summary,select):focus { outline: 4px solid white; outline-offset: 4px; box-shadow: 0 0 0 7px #e50914; z-index: 5; }
+html.tv :is(.card-link,.card):focus { transform: scale(1.025); }
+html.tv :is(.btn,.control,.menu-item,.chip,.choice,.source) { min-height: 2.65rem; font-size: 1rem; }
+html.tv .control { min-width: 2.65rem; }
+html.tv .control svg { width: 1.45rem; height: 1.45rem; }
+html.tv .grid { grid-template-columns: repeat(auto-fill, minmax(var(--card),1fr)); }
+html.tv .player-panel { width: min(30rem, 86vw); }
+html.tv .menu { max-height: 75vh; overflow: auto; }
+html.tv .main-nav a { font-size: .92rem; }
+html.tv :is(.player-top,.player-bottom):focus-within { opacity: 1; }

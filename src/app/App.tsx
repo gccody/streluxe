@@ -102,7 +102,7 @@ export function App({ active, layout, children, subhead, featured }: AppProps) {
                 id="search-input"
                 type="search"
                 name="q"
-                placeholder="Titles or genres"
+                placeholder="Titles, people or genres"
                 autoComplete="off"
                 autoCapitalize="off"
                 spellCheck="false"

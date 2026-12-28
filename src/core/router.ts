@@ -8,10 +8,11 @@ import type { MediaType } from "../../shared/types";
 
 export type SortId = "suggested" | "rating" | "newest" | "az";
 export type TypeFilter = "all" | MediaType;
-export type FeedTab = "releases" | "top";
+export type FeedTab = "releases" | "top" | "upcoming";
 
 export type Page =
   | { name: "home" }
+  | { name: "library"; kind: "collection" | "person"; id: number }
   | { name: "browse"; mediaType: MediaType; genre: string | null; sort: SortId }
   | { name: "new"; tab: FeedTab }
   | { name: "row"; id: string }
@@ -72,7 +73,7 @@ export function parsePage(url: string): Page {
         sort: sortFrom(params),
       };
     case "/new":
-      return { name: "new", tab: params.get("tab") === "top" ? "top" : "releases" };
+      return { name: "new", tab: params.get("tab") === "upcoming" ? "upcoming" : params.get("tab") === "top" ? "top" : "releases" };
     case "/my-list":
       return { name: "my-list", filter: filterFrom(params), sort: sortFrom(params) };
     case "/search":
@@ -82,6 +83,8 @@ export function parsePage(url: string): Page {
     case "/settings":
       return { name: "settings" };
   }
+  const library = /^\/(person|collection)\/(\d+)$/.exec(path);
+  if (library) return { name: "library", kind: library[1] as "collection" | "person", id: Number(library[2]) };
   const row = /^\/browse\/([\w-]+)$/.exec(path);
   if (row) return { name: "row", id: row[1]! };
   return { name: "not-found" };

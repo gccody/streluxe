@@ -1,3 +1,4 @@
+import { installRemote } from "./tv";
 import type { MediaType, TitleSummary } from "../../shared/types";
 import { keepLogoReadable, lightPage, NEUTRAL, shine } from "./ambient";
 import { explain, fetchHome, fetchSearch, isAbort, loadedTitle } from "../core/api";
@@ -229,6 +230,8 @@ function pageTitle(current: Page): string {
         : typeNames[current.mediaType];
     case "new":
       return "New & Popular";
+    case "library":
+      return current.kind === "person" ? "Filmography" : "Collection";
     case "row":
       return findRow(current.id)?.title ?? "";
     case "my-list":
@@ -405,7 +408,7 @@ function runSearch(query: string): void {
     .then((response) => {
       if (search.query !== query) return;
       remember(response.results);
-      search = { ...search, results: response.results, loading: false, notice: response.notice ?? null };
+      search = { ...search, people: response.people, results: response.results, loading: false, notice: response.notice ?? null };
       renderSearch();
       updateTitle();
     })
@@ -720,7 +723,7 @@ const summaryFor = (mediaType: MediaType, id: number): TitleSummary | null =>
 function changeList(item: TitleSummary, position = 0): boolean {
   const added = toggleList(item, position);
   touchRows();
-  if (page().name === "my-list") renderPage();
+  if (page().name === "my-list" || page().name === "new") renderPage();
   return added;
 }
 
@@ -1094,6 +1097,7 @@ onStoreChange(() => {
 });
 
 watchScrollbar();
+installRemote(() => router.back());
 router.start();
 // Reaching this point means the page and its scripts match again.
 window.setTimeout(() => {

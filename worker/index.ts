@@ -1,3 +1,4 @@
+import { resolutionMetric } from "./metrics";
 import { accountApi, currentAccount, sessionHash } from "./accounts";
 import type { MediaType, TitleDetail } from "../shared/types";
 import type { Env } from "./env";
@@ -20,7 +21,7 @@ import {
   probeSignature,
   resolveWatch,
 } from "./streams";
-import { tmdbConfigured, tmdbDetail, tmdbHome, tmdbSearch } from "./tmdb";
+import { tmdbConfigured, tmdbDetail, tmdbHome, tmdbLibrary, tmdbRuntime, tmdbSearch } from "./tmdb";
 
 const DEFAULT_REGION = "US";
 
@@ -129,6 +130,7 @@ async function handleApi(
       ep = { season, episode };
     }
     const runtimeRaw = Number(url.searchParams.get("runtime") ?? "");
+    const started = Date.now();
     const data = await resolveWatch(env, {
       mediaType,
       tmdb: id,
@@ -142,6 +144,10 @@ async function handleApi(
       origin: url.origin,
       ctx,
     });
+    if (!url.searchParams.has("snapshot")) {
+      ctx.waitUntil(resolutionMetric(env.DB, data.cached, !!data.streams.length, Date.now() - started)
+        .catch(() => console.warn("Could not record lookup")));
+    }
     return json(data, { headers: { "Cache-Control": "no-store" } });
   }
 
@@ -183,13 +189,27 @@ async function handleApi(
     return json(data, { headers: { "Cache-Control": "public, max-age=60" } });
   }
 
+  const runtime = /^\/api\/runtime\/(movie|tv)\/(\d+)$/.exec(path);
+  if (runtime) {
+    const media = runtime[1] as MediaType;
+    const id = Number(runtime[2]);
+    return json(live ? await cached(ctx, path, 86400, () => tmdbRuntime(env, media, id))
+      : demoDetail(media, id)?.runtime ?? 0);
+  }
+  const library = /^\/api\/(collection|person)\/(\d+)$/.exec(path);
+  if (library && live) {
+    const data = await cached(ctx, "library:" + path, 3600,
+      () => tmdbLibrary(env, library[1] as "collection" | "person", Number(library[2])));
+    return json(data);
+  }
+
   const titleMatch = /^\/api\/title\/(movie|tv)\/(\d+)$/.exec(path);
   if (titleMatch) {
     const mediaType = titleMatch[1] as MediaType;
     const id = Number(titleMatch[2]);
     if (live) {
       try {
-        const detail = await cached(ctx, `title:${region}:${mediaType}:${id}`, 3600, async () => {
+        const detail = await cached(ctx, `title:v2:${region}:${mediaType}:${id}`, 3600, async () => {
           try {
             const fromTmdb = await tmdbDetail(env, mediaType, id, region);
             if (fromTmdb) return fromTmdb;
@@ -384,6 +404,7 @@ export default {
     env: Env,
     ctx: ExecutionContext,
   ): Promise<void> {
+    ctx.waitUntil(env.DB.prepare("DELETE FROM playback_metrics WHERE day < date('now','-6 days')").run());
     ctx.waitUntil(env.DB.prepare("DELETE FROM sessions WHERE expires <= unixepoch()").run());
     const task = refreshAllListSources(env)
       .then((result) => {

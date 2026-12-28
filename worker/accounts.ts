@@ -1,3 +1,4 @@
+import { dashboard, playbackMetric } from "./metrics";
 import type { Env } from "./env";
 import { base64UrlEncode, textToBytes } from "./crypto";
 
@@ -100,6 +101,7 @@ export async function accountApi(request: Request, env: Env, action: string) {
         .bind(account.id).all();
       return reply({ id: account.id, rows: rows.results });
     }
+    if (action === "metrics" && account.id === "owner") return reply(await dashboard(db));
     if (action === "members" && account.id === "owner") {
       const rows = await db.prepare(`SELECT id,name,invite_until,key_hash IS NOT NULL AS active
         FROM accounts WHERE id!='owner' ORDER BY name`).all();
@@ -127,6 +129,7 @@ export async function accountApi(request: Request, env: Env, action: string) {
   if (!account) return signIn(request, db, action, body.secret);
   // A tab left open across an account switch must never write into the new account.
   if (body.account !== account.id) return error("Account changed. Reload this page.", 409);
+  if (action === "metric") return await playbackMetric(db, body) ? reply({}) : error("Invalid sample.");
   if (action === "logout") {
     await db.prepare("DELETE FROM sessions WHERE token_hash=?").bind(await sessionHash(request)).run();
     return reply({}, 200, cookie(request, ""));
