@@ -14,7 +14,7 @@ let current: Session | null = null;
 export async function restoreSession(): Promise<Session | null> {
   try {
     const saved = JSON.parse((await SecureStore.getItemAsync(KEY)) ?? "null") as Session | null;
-    if (saved?.server) current = saved;
+    if (saved?.server && !current) current = saved;
   } catch {
     // Unreadable, for example after a restore to another phone: sign in again.
   }

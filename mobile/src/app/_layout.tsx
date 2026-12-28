@@ -16,6 +16,7 @@ import { invalidateFields, needsProfileChoice } from "#web/core/store";
 import { useStore } from "@/components/hooks";
 import { Notice } from "@/components/notice";
 import { Button, Empty } from "@/components/ui";
+import { ConnectionTimeout, withDeadline } from "@/core/deadline";
 import { leave } from "@/core/platform";
 import { restoreSession, session } from "@/core/session";
 import { ProfileGate } from "@/screens/ProfileGate";
@@ -23,9 +24,6 @@ import { SignIn } from "@/screens/SignIn";
 import { color } from "@/theme";
 
 void SplashScreen.preventAutoHideAsync();
-
-/** A site that takes the call but never answers would otherwise leave the opening screen up for good. */
-const PATIENCE = 20_000;
 
 type Stage = { name: "starting" } | { name: "signed-out" } | { name: "failed"; message: string } | { name: "in" };
 
@@ -35,24 +33,27 @@ export default function Root() {
   const choosing = useStore(() => stage.name === "in" && needsProfileChoice());
 
   const enter = useCallback(async () => {
-    const slow = setTimeout(() => setStage((now) => (now.name === "starting"
-      ? { name: "failed", message: "Streluxe is taking too long to answer. Check your connection, then try again." } : now)), PATIENCE);
+    setStage({ name: "starting" });
     try {
-      const saved = await restoreSession();
-      if (!saved?.cookie) return setStage({ name: "signed-out" });
-      const account = await accountRequest<Account>("me");
-      const [home] = await Promise.all([fetchHome(), connect(account, invalidateFields)]);
+      const home = await withDeadline(async (signal) => {
+        const saved = session() ?? await restoreSession();
+        if (!saved?.cookie || signal.aborted) return null;
+        const account = await accountRequest<Account>("me", undefined, signal);
+        if (signal.aborted) return null;
+        const [catalog] = await Promise.all([fetchHome(signal), connect(account, invalidateFields, signal)]);
+        return catalog;
+      });
+      if (!home) return setStage({ name: "signed-out" });
       setHome(home);
       setStage({ name: "in" });
     } catch (error) {
       if (error instanceof AccountError && error.status === 401) setStage({ name: "signed-out" });
+      else if (error instanceof ConnectionTimeout) setStage({ name: "failed", message: error.message });
       else {
         // Anything but an answer means that the site wasn't there.
         const answered = error instanceof AccountError || error instanceof RequestError || error instanceof SyntaxError;
         setStage({ name: "failed", message: explain(answered ? error : new RequestError("", 0)) });
       }
-    } finally {
-      clearTimeout(slow);
     }
   }, []);
   useEffect(() => void enter(), [enter]);
@@ -77,7 +78,7 @@ export default function Root() {
       {stage.name === "signed-out" ? <SignIn onDone={enter} />
         : stage.name === "failed" ? (
           <Empty title="Can’t connect" text={stage.message}>
-            <Button kind="primary" icon="replay" label="Try again" onPress={() => { setStage({ name: "starting" }); void enter(); }} />
+            <Button kind="primary" icon="replay" label="Try again" onPress={enter} />
             <Button label="Sign out" onPress={askToLeave} />
           </Empty>
         ) : choosing ? <ProfileGate />

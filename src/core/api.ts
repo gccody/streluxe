@@ -56,8 +56,8 @@ export async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> 
   return (await res.json()) as T;
 }
 
-export function fetchHome(): Promise<HomeResponse> {
-  return getJson<HomeResponse>("/api/home");
+export function fetchHome(signal?: AbortSignal): Promise<HomeResponse> {
+  return getJson<HomeResponse>("/api/home", signal);
 }
 
 export function fetchSearch(query: string, signal?: AbortSignal): Promise<SearchResponse> {
