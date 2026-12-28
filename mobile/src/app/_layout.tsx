@@ -7,21 +7,25 @@ import { Stack } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Alert, StyleSheet, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AccountError, accountRequest, connect, type Account } from "#web/core/account";
-import { explain, fetchHome } from "#web/core/api";
+import { explain, fetchHome, RequestError } from "#web/core/api";
 import { setHome } from "#web/core/catalog";
 import { invalidateFields, needsProfileChoice } from "#web/core/store";
 import { useStore } from "@/components/hooks";
 import { Notice } from "@/components/notice";
 import { Button, Empty } from "@/components/ui";
-import { restoreSession } from "@/core/session";
+import { leave } from "@/core/platform";
+import { restoreSession, session } from "@/core/session";
 import { ProfileGate } from "@/screens/ProfileGate";
 import { SignIn } from "@/screens/SignIn";
 import { color } from "@/theme";
 
 void SplashScreen.preventAutoHideAsync();
+
+/** A site that takes the call but never answers would otherwise leave the opening screen up for good. */
+const PATIENCE = 20_000;
 
 type Stage = { name: "starting" } | { name: "signed-out" } | { name: "failed"; message: string } | { name: "in" };
 
@@ -31,6 +35,8 @@ export default function Root() {
   const choosing = useStore(() => stage.name === "in" && needsProfileChoice());
 
   const enter = useCallback(async () => {
+    const slow = setTimeout(() => setStage((now) => (now.name === "starting"
+      ? { name: "failed", message: "Streluxe is taking too long to answer. Check your connection, then try again." } : now)), PATIENCE);
     try {
       const saved = await restoreSession();
       if (!saved?.cookie) return setStage({ name: "signed-out" });
@@ -40,10 +46,24 @@ export default function Root() {
       setStage({ name: "in" });
     } catch (error) {
       if (error instanceof AccountError && error.status === 401) setStage({ name: "signed-out" });
-      else setStage({ name: "failed", message: explain(error) });
+      else {
+        // Anything but an answer means that the site wasn't there.
+        const answered = error instanceof AccountError || error instanceof RequestError || error instanceof SyntaxError;
+        setStage({ name: "failed", message: explain(answered ? error : new RequestError("", 0)) });
+      }
+    } finally {
+      clearTimeout(slow);
     }
   }, []);
   useEffect(() => void enter(), [enter]);
+
+  const askToLeave = () => {
+    const site = session()?.server.replace(/^https?:\/\//, "");
+    Alert.alert("Sign out?", `You’re signed in to ${site}. You’ll need your sign-in key to come back, or to use another address.`, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Sign out", style: "destructive", onPress: () => { setStage({ name: "starting" }); void leave(); } },
+    ]);
+  };
 
   const settled = fonts && stage.name !== "starting";
   useEffect(() => {
@@ -58,6 +78,7 @@ export default function Root() {
         : stage.name === "failed" ? (
           <Empty title="Can’t connect" text={stage.message}>
             <Button kind="primary" icon="replay" label="Try again" onPress={() => { setStage({ name: "starting" }); void enter(); }} />
+            <Button label="Sign out" onPress={askToLeave} />
           </Empty>
         ) : choosing ? <ProfileGate />
         : (

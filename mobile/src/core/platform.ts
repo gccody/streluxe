@@ -42,6 +42,23 @@ export function restart(): void {
 
 export const signedOut = restart;
 
+/** Signs out even when the site doesn't answer: it may have moved, or be gone for good. */
+export async function leave(): Promise<void> {
+  const patience = new AbortController();
+  const timer = setTimeout(() => patience.abort(), 3000);
+  try {
+    const { signal } = patience;
+    const { id } = await (await request("/api/account/me", { signal })).json() as { id: string };
+    await request("/api/account/logout", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ account: id }), signal,
+    });
+  } catch {
+    // The session here goes all the same.
+  }
+  clearTimeout(timer);
+  restart();
+}
+
 export function onReturn(refresh: () => void): void {
   AppState.addEventListener("change", (state) => {
     if (state === "active") refresh();
