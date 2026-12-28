@@ -2,7 +2,7 @@ import { NavigationBar } from "expo-navigation-bar";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as ScreenOrientation from "expo-screen-orientation";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   ActivityIndicator, AppState, BackHandler, Platform, Pressable, StyleSheet, useWindowDimensions, View, type GestureResponderEvent,
 } from "react-native";
@@ -119,6 +119,9 @@ function Player({ params }: { params: Params }) {
 
   // ---------- Coming and going ----------
 
+  // Before the view goes: afterwards there is nothing left to stop.
+  useLayoutEffect(() => () => player.close(), [player]);
+
   useEffect(() => {
     const phone = Math.min(width, height) < 600;
     if (phone) void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE).catch(() => {});
@@ -128,7 +131,6 @@ function Player({ params }: { params: Params }) {
     ];
     return () => {
       for (const unlink of links) unlink();
-      player.close();
       if (phone) void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => {});
     };
     // Once for the whole visit; the size only tells phones from tablets.
@@ -165,6 +167,10 @@ function Player({ params }: { params: Params }) {
     setAwake(true);
     setTouched((count) => count + 1);
   }, []);
+  // It can also be paused from outside: the small window, headphones, a phone call.
+  useEffect(() => {
+    if (paused) wake();
+  }, [paused, wake]);
   useEffect(() => {
     if (!awake || !playing || panel || held) return;
     const timer = setTimeout(() => setAwake(false), AWAKE);

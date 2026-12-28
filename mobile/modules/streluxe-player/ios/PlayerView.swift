@@ -18,6 +18,7 @@ final class PlayerView: ExpoView {
   private let mpv: Mpv?
   private lazy var session = SystemSession { [weak self] action, value in self?.act(action, value) }
   private var pip: AVPictureInPictureController?
+  private lazy var smallWindow = SmallWindow(self)
   private var ticker: Timer?
   private var observers: [NSObjectProtocol] = []
 
@@ -40,7 +41,7 @@ final class PlayerView: ExpoView {
   private var colours = Canvas.Colours()
   /// As of the last time mpv was asked, in seconds.
   private var position = 0.0
-  private var duration = 0.0
+  fileprivate private(set) var duration = 0.0
   private var buffered = 0.0
   /// When that was.
   private var asked = CACurrentMediaTime()
@@ -73,7 +74,8 @@ final class PlayerView: ExpoView {
           self.pause()
         }
       },
-      centre.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+      // Not sooner: pictures that arrive while the app is still on its way back are thrown away.
+      centre.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
         self?.canvas.redraw()
       },
     ]
@@ -86,6 +88,8 @@ final class PlayerView: ExpoView {
       ("sws-fast", "yes"),
       ("sws-scaler", "bilinear"),
       ("ao", "audiounit,avfoundation"),
+      // Otherwise it plays along with other apps, and the lock screen has no controls for apps that do.
+      ("audio-exclusive", "yes"),
       // Ask for what the output can do, so surround sound is mixed down properly.
       ("audio-channels", "auto-safe"),
       ("idle", "yes"),
@@ -135,7 +139,7 @@ final class PlayerView: ExpoView {
     let rest = canvas.detach()
     mpv.close {
       rest()
-      DispatchQueue.main.async { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+      DispatchQueue.main.async { SystemSession.yield() }
     }
   }
 
@@ -181,7 +185,7 @@ final class PlayerView: ExpoView {
   }
 
   /// The position by now, rather than when mpv was last asked.
-  private var now: Double {
+  fileprivate var now: Double {
     let gone = moving ? (CACurrentMediaTime() - asked) * speed : 0
     return duration > 0 ? min(position + gone, max(position, duration)) : position + gone
   }
@@ -396,7 +400,7 @@ final class PlayerView: ExpoView {
     fit()
   }
 
-  private var playing: Bool { ready && !paused && !ended }
+  fileprivate var playing: Bool { ready && !paused && !ended }
   private var moving: Bool { playing && !waiting && !seeking }
 
   /// Everyone who shows whether it's playing: the app, the phone, and the small window.
@@ -431,7 +435,7 @@ final class PlayerView: ExpoView {
   private func preparePictureInPicture() {
     guard AVPictureInPictureController.isPictureInPictureSupported() else { return }
     let controller = AVPictureInPictureController(
-      contentSource: .init(sampleBufferDisplayLayer: canvas.display, playbackDelegate: self)
+      contentSource: .init(sampleBufferDisplayLayer: canvas.display, playbackDelegate: smallWindow)
     )
     controller.delegate = self
     pip = controller
@@ -448,6 +452,12 @@ final class PlayerView: ExpoView {
     small = value
     if !value { smallRoom = nil }
     pan()
+  }
+
+  fileprivate func shrunk(to size: CMVideoDimensions) {
+    guard small, size.width > 0, size.height > 0 else { return }
+    smallRoom = CGSize(width: Int(size.width), height: Int(size.height))
+    fit()
   }
 
   private func pan() {
@@ -491,31 +501,35 @@ extension PlayerView: AVPictureInPictureControllerDelegate {
   }
 }
 
-extension PlayerView: AVPictureInPictureSampleBufferPlaybackDelegate {
+/// Answers the small window's questions about playback. The system holds on to whoever does that for good,
+/// so it mustn't be the view: that would play on, unseen, after its page has closed.
+private final class SmallWindow: NSObject, AVPictureInPictureSampleBufferPlaybackDelegate {
+  private weak var view: PlayerView?
+
+  init(_ view: PlayerView) { self.view = view }
+
   func pictureInPictureController(_ controller: AVPictureInPictureController, setPlaying playing: Bool) {
-    playing ? play() : pause()
+    playing ? view?.play() : view?.pause()
   }
 
   func pictureInPictureControllerTimeRangeForPlayback(_ controller: AVPictureInPictureController) -> CMTimeRange {
-    let length = duration
+    let length = view?.duration ?? 0
     // Without an end, the system takes it for something live.
     return CMTimeRange(start: .zero, duration: length > 0 ? CMTime(seconds: length, preferredTimescale: 1000) : .positiveInfinity)
   }
 
-  func pictureInPictureControllerIsPlaybackPaused(_ controller: AVPictureInPictureController) -> Bool { !playing }
+  func pictureInPictureControllerIsPlaybackPaused(_ controller: AVPictureInPictureController) -> Bool { view?.playing != true }
 
   func pictureInPictureController(
     _ controller: AVPictureInPictureController, didTransitionToRenderSize size: CMVideoDimensions
   ) {
-    guard small, size.width > 0, size.height > 0 else { return }
-    smallRoom = CGSize(width: Int(size.width), height: Int(size.height))
-    fit()
+    view?.shrunk(to: size)
   }
 
   func pictureInPictureController(
     _ controller: AVPictureInPictureController, skipByInterval interval: CMTime, completion: @escaping () -> Void
   ) {
-    seek(now + interval.seconds)
+    if let view { view.seek(view.now + interval.seconds) }
     completion()
   }
 }

@@ -4,6 +4,9 @@ import UIKit
 
 /// The player as the rest of the phone sees it: the lock screen, headphones, and who may make sound.
 final class SystemSession {
+  /// The sound belongs to the whole app: a player that is still closing mustn't silence the one after it.
+  private static weak var owner: SystemSession?
+
   private let onAction: (String, Double) -> Void
   private var targets: [(MPRemoteCommand, Any)] = []
   private var observers: [NSObjectProtocol] = []
@@ -68,6 +71,7 @@ final class SystemSession {
     do {
       try session.setCategory(.playback, mode: .moviePlayback)
       try session.setActive(true)
+      Self.owner = self
       return true
     } catch {
       return false
@@ -110,6 +114,14 @@ final class SystemSession {
     observers.forEach(NotificationCenter.default.removeObserver)
     artwork = nil
     info = [:]
+    guard Self.owner == nil || Self.owner === self else { return }
+    Self.owner = nil
     MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+  }
+
+  /// Gives the sound back to other apps, unless another player has taken it since.
+  static func yield() {
+    guard owner == nil else { return }
+    try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
   }
 }
