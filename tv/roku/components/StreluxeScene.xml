@@ -5,6 +5,8 @@
     <script type="text/brightscript" uri="pkg:/components/Playback.brs"/>
     <script type="text/brightscript" uri="pkg:/components/History.brs"/>
     <children>
+        <Timer id="pairTimer" duration="3" repeat="false"/>
+        <Poster id="qr" translation="[1190,215]" width="540" height="540" visible="false"/>
         <Timer id="checkpoint" duration="15" repeat="true"/>
         <Poster id="hero" translation="[1152,0]" width="768" height="384" loadWidth="768" loadHeight="384" loadDisplayMode="scaleToZoom"/>
         <Label translation="[112,50]" text="STRELUXE" color="0xFF2030FF" font="font:LargeBoldSystemFont"/>

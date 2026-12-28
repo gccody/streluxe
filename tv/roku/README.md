@@ -22,7 +22,9 @@ manifest, channel code and generated images.
 
 1. Check the site shown on the sign-in screen. For a self-hosted instance,
    select **Change site** and enter its HTTPS origin without a path.
-2. Select **Enter sign-in key** and enter your 43-character Streluxe key.
+2. Select **Sign in with your phone**. In the mobile app, go to **Settings →
+   Sign in a TV or browser**. Scan or type the code and confirm within three minutes.
+   You can also select **Enter sign-in key** and enter your 43-character Streluxe key.
    Redeem an invitation on the website first. The channel keeps the site and
    session in the Roku registry. It does not save the sign-in key.
 3. Use the arrows to move between rows and titles. Press **OK** to play a movie

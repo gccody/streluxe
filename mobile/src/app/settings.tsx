@@ -1,5 +1,6 @@
 import { Downloads } from "@/components/downloads";
 import { Arrange } from "@/components/personal";
+import { PairDevice } from "@/components/PairDevice";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import { ActionSheetIOS, Alert, Platform, ScrollView, StyleSheet, Switch, View } from "react-native";
@@ -101,6 +102,7 @@ export default function Settings() {
           {several && <Button small label="Switch" onPress={() => router.push("/profiles")} />}
         </View>
         <View style={styles.group}>
+          <PairDevice />
           <Arrange/>
           <Downloads/>
           <T kind="heading">Playback</T>

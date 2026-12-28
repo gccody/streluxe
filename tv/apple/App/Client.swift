@@ -100,6 +100,12 @@ private final class NoRedirects: NSObject, URLSessionTaskDelegate {
     }
 }
 
+struct PairChallenge: Decodable {
+    let code: String
+    let proof: String
+    let image: String
+}
+
 struct Credentials: Codable {
     let origin: String
     let token: String
@@ -145,13 +151,29 @@ struct Client {
         }
         let guest = Client(Credentials(origin: origin, token: ""), session: session)
         let (_, response) = try await guest.request("/api/account/login", body: ["secret": secret])
+        return try guest.signedIn(response)
+    }
+
+    func startPair() async throws -> PairChallenge {
+        let (data, _) = try await request("/api/account/pair-start", body: ["device": "Apple TV"])
+        return try JSONDecoder().decode(PairChallenge.self, from: data)
+    }
+
+    func pollPair(_ challenge: PairChallenge) async throws -> Client? {
+        struct Status: Decodable { let pending: Bool }
+        let (data, response) = try await request("/api/account/pair-poll", body: ["proof": challenge.proof])
+        if try JSONDecoder().decode(Status.self, from: data).pending { return nil }
+        return try signedIn(response)
+    }
+
+    private func signedIn(_ response: HTTPURLResponse) throws -> Client {
         guard let header = response.value(forHTTPHeaderField: "Set-Cookie"), let url = response.url,
               let cookie = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": header], for: url)
                 .first(where: { $0.name == "__Host-session" && $0.isSecure }),
               cookie.value.range(of: #"^[A-Za-z0-9_-]{43}$"#, options: .regularExpression) != nil else {
             throw SiteError("The site did not return a valid session.")
         }
-        return Client(Credentials(origin: origin, token: cookie.value), session: session)
+        return Client(Credentials(origin: credentials.origin, token: cookie.value), session: session)
     }
 
     private func request(_ path: String, query: [URLQueryItem] = [],
@@ -179,6 +201,7 @@ struct Client {
         case 200: return (data, http)
         case 401: throw SiteError(credentials.token.isEmpty ? "Check the site and sign-in key." :
             "This session has expired. Sign out in Account, then sign in again.")
+        case 410: throw SiteError("Code expired. Request a new code.")
         case 403: throw SiteError("This title is unavailable. Check the approved titles on your site.")
         default: throw SiteError("The site could not complete this request. Try again.")
         }

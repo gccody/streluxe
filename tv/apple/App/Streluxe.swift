@@ -46,7 +46,8 @@ struct StreluxeTV: App {
 
 private struct RootView: View {
     @State private var saved = Keychain.load()
-    @State private var site = ""
+    @State private var site = "https://streluxe.gccody2010.workers.dev"
+    @State private var pairing = false
     @State private var key = ""
     @State private var account: Account?
     @State private var profiles: [ViewerProfile] = []
@@ -87,6 +88,7 @@ private struct RootView: View {
                 VStack(spacing: 30) {
                     Text("STRELUXE").font(.largeTitle.bold()).tracking(6).foregroundStyle(.red)
                     if saved == nil {
+                        Button("Sign in with your phone") { pairing = true }.disabled(busy || site.isEmpty)
                         TextField("https://your-site.example", text: $site)
                             .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                         SecureField("Sign-in key", text: $key)
@@ -101,6 +103,14 @@ private struct RootView: View {
                     }
                 }
                 .frame(width: 850)
+            }
+        }
+        .fullScreenCover(isPresented: $pairing) {
+            PhoneSignIn(site: site) { credentials in
+                try Keychain.save(credentials)
+                saved = credentials
+                pairing = false
+                attempt += 1
             }
         }
         .task(id: attempt) {
@@ -148,6 +158,52 @@ private struct RootView: View {
             error = nil
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+}
+
+private struct PhoneSignIn: View {
+    let site: String
+    let complete: (Credentials) throws -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var challenge: PairChallenge?
+    @State private var error: String?
+    @State private var attempt = 0
+
+    var body: some View {
+        VStack(spacing: 24) {
+            Text("Sign in with your phone").font(.title.bold())
+            if let error {
+                Text(error)
+                Button("Get a new code") { attempt += 1 }
+            } else if let challenge {
+                if let data = Data(base64Encoded: challenge.image), let image = UIImage(data: data) {
+                    Image(uiImage: image).interpolation(.none).resizable().frame(width: 430, height: 430)
+                }
+                Text(challenge.code.prefix(5) + " " + challenge.code.suffix(5)).font(.title.monospaced())
+                Text("In Streluxe Settings, choose Sign in a TV or browser. Scan or enter the code within three minutes.")
+                    .multilineTextAlignment(.center).frame(maxWidth: 1100)
+            } else { ProgressView() }
+            Button("Cancel") { dismiss() }
+        }
+        .task(id: attempt) {
+            error = nil
+            challenge = nil
+            do {
+                let client = Client(Credentials(origin: try Client.origin(site), token: ""))
+                let code = try await client.startPair()
+                challenge = code
+                while !Task.isCancelled {
+                    try await Task.sleep(for: .seconds(3))
+                    if let approved = try await client.pollPair(code) {
+                        try Task.checkCancellation()
+                        try complete(approved.credentials)
+                        return
+                    }
+                }
+            } catch {
+                if !Task.isCancelled { self.error = error.localizedDescription }
+            }
         }
     }
 }

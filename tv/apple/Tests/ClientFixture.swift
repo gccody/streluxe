@@ -16,7 +16,7 @@ private final class Fixture: URLProtocol {
         var headers = ["Content-Type": "application/json"]
         var status = 200
         var json = "{}"
-        if url.path != "/api/account/login" {
+        if url.path != "/api/account/login" && !url.path.contains("/pair-") {
             precondition(request.value(forHTTPHeaderField: "Cookie") == "__Host-session=" + token)
         }
         var body: [String: Any] = [:]
@@ -32,6 +32,13 @@ private final class Fixture: URLProtocol {
             }
         }
         switch url.path {
+        case "/api/account/pair-start":
+            precondition(body["device"] as? String == "Apple TV")
+            json = #"{"code":"ABCDE23456","proof":"private","image":"png"}"#
+        case "/api/account/pair-poll":
+            precondition(body["proof"] as? String == "private")
+            json = #"{"pending":false}"#
+            headers["Set-Cookie"] = "__Host-session=\(token); Path=/; HttpOnly; SameSite=Lax; Secure"
         case "/api/account/login":
             precondition(body["secret"] as? String == key)
             headers["Set-Cookie"] = "__Host-session=\(token); Path=/; HttpOnly; SameSite=Lax; Secure"
@@ -90,6 +97,10 @@ struct Check {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [Fixture.self]
         config.httpCookieStorage = nil
+        let guest = Client(Credentials(origin: site, token: ""), session: URLSession(configuration: config))
+        let challenge = try await guest.startPair()
+        let paired = try await guest.pollPair(challenge)
+        precondition(paired?.credentials.token == token)
         let client = try await Client.login(site: site + "/", key: key, session: URLSession(configuration: config))
         let account = try await client.me()
         precondition(account.id == "42" && account.kids == "child")

@@ -189,6 +189,12 @@ bun run owner https://your-site.example --remote
   The invitation travels in the URL fragment and is removed from the address bar on opening.
 - Each member receives a random sign-in key once. Paste it into the sign-in form on other devices.
   D1 stores digests of keys, invitations and session tokens. A session lasts 30 days.
+- To sign in on the web, Android TV, Apple TV or Roku, choose **Sign in with your phone**.
+  In the signed-in mobile app, open **Settings → Sign in a TV or browser**. Scan the QR
+  or type the ten characters. Check the device and code before approving. Only approve
+  a screen you control. Codes expire in three minutes and work once on the requesting device.
+  Both devices must use the same site. Family accounts require parent access to approve,
+  and the new session starts in child mode.
 - **Revoke** disables access and signs the member out everywhere. **New link** invalidates the old key,
   sessions and any outstanding invitation. Both retain profiles and history.
 - If you lose the owner key or the owner link expires, repeat the original owner command with

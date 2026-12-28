@@ -28,7 +28,14 @@ sub fetch()
             result.status = msg.getResponseCode()
             if result.status = 200
                 result.data = parseJson(msg.getString())
-                if req.action = "login" then result.token = readSession(msg.getResponseHeadersArray())
+                if req.action = "pair-start" and type(result.data) = "roAssociativeArray"
+                    bytes = CreateObject("roByteArray")
+                    bytes.fromBase64String(textOr(result.data.image))
+                    ' Each code needs its own URI so Poster cannot show a cached QR.
+                    path = "tmp:/pair-" + rnd(10000000).toStr() + ".png"
+                    if bytes.count() > 0 and bytes.writeFile(path) then result.imageUri = path
+                end if
+                if req.action = "login" or req.action = "pair-poll" then result.token = readSession(msg.getResponseHeadersArray())
             end if
         else
             transfer.asyncCancel()

@@ -11,6 +11,9 @@ sub init()
     m.watchdog.observeField("fire", "sourceFailed")
     m.checkpoint = m.top.findNode("checkpoint")
     m.checkpoint.observeField("fire", "saveCheckpoint")
+    m.pairTimer = m.top.findNode("pairTimer")
+    m.pairTimer.observeField("fire", "pollPair")
+    m.qr = m.top.findNode("qr")
     m.nav = [m.homeTab, m.searchTab, m.accountTab]
     m.inTabs = false
     m.tab = 0
@@ -49,12 +52,21 @@ sub menuPage(page as string, eyebrow as string, heading as string, info as strin
     paintTabs()
 end sub
 
+sub pollPair()
+    if m.page <> "pair" then return
+    request("pair-poll", "/api/account/pair-poll", "Waiting for approval on your phone...", {proof: m.proof})
+end sub
+
 sub welcome()
+    m.pairTimer.control = "stop"
+    m.proof = ""
+    m.qr.visible = false
+    m.qr.uri = ""
     m.hero.uri = "pkg:/images/splash_fhd.png"
     if m.token <> ""
         menuPage("retry", "ACCOUNT", "Reconnect", m.site, ["Try again", "Forget session on this Roku"])
     else
-        menuPage("signIn", "WATCH ON ROKU", "Sign in", "Use your 43-character Streluxe sign-in key. Redeem an invitation on the website first.", ["Enter sign-in key", "Change site"])
+        menuPage("signIn", "WATCH ON ROKU", "Sign in", "Use the Streluxe app on your phone or enter your 43-character sign-in key.", ["Sign in with your phone", "Enter sign-in key", "Change site"])
         m.status.text = m.site
     end if
 end sub
@@ -147,6 +159,28 @@ sub onResponse(event as object)
     action = m.action
     m.status.text = ""
     data = result.data
+    if action = "pair-start" or action = "pair-poll"
+        if result.status <> 200 or type(data) <> "roAssociativeArray"
+            welcome()
+            m.status.text = "Code expired or unavailable. Try again."
+            return
+        end if
+        if action = "pair-start"
+            m.proof = data.proof
+            m.hero.uri = ""
+            m.qr.uri = textOr(result.imageUri)
+            m.qr.visible = true
+            code = left(data.code, 5) + " " + mid(data.code, 6)
+            menuPage("pair", "SIGN IN WITH YOUR PHONE", code, "In Streluxe, open Settings and choose Sign in a TV or browser. Scan or enter the code within three minutes.", ["Cancel"])
+        end if
+        if action = "pair-start" or data.pending = true
+            m.status.text = "Waiting for approval on your phone..."
+            m.menu.setFocus(true)
+            m.pairTimer.control = "start"
+            return
+        end if
+        action = "login"
+    end if
     if result.status = 401
         forget()
         m.status.text = "Session expired. Sign in again."
@@ -314,8 +348,12 @@ end sub
 
 sub chooseOption()
     index = m.menu.itemSelected
-    if m.page = "signIn"
+    if m.page = "pair"
+        welcome()
+    else if m.page = "signIn"
         if index = 0
+            request("pair-start", "/api/account/pair-start", "Getting a code...", {device: "Roku"})
+        else if index = 1
             keyboard("key", "Sign in to " + m.site, "")
         else
             keyboard("site", "Streluxe site", m.site)
@@ -379,6 +417,15 @@ function onKeyEvent(key as string, press as boolean) as boolean
     if m.video <> invalid
         if key <> "back" then return false
         leaveVideo()
+        return true
+    end if
+    if m.page = "pair" and (key = "back" or key = "OK")
+        if m.task <> invalid
+            m.task.unobserveField("response")
+            m.task.control = "STOP"
+            m.task = invalid
+        end if
+        welcome()
         return true
     end if
     if m.task <> invalid

@@ -36,6 +36,7 @@ const config: ExpoConfig = {
     "expo-router",
     "expo-font",
     "expo-secure-store",
+    ["expo-camera", { cameraPermission: "Scan a Streluxe sign-in code on your TV or browser.", microphonePermission: false, recordAudioAndroid: false }],
     // Its AV1 decoder clashes with the player's newer one. It would only be needed for AVIF artwork.
     ["expo-image", { disableLibdav1d: true }],
     "expo-status-bar",

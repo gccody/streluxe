@@ -72,6 +72,20 @@ try {
   assert.equal(me.name,"Alex");
   const memberPost = (action,data) => member.request.post(origin + "/api/account/" + action,
     { headers:{ Origin:origin }, data:{account:me.id,...data} });
+  const tv = await open();
+  await tv.goto(origin + "/?tv=1");
+  await button(tv,"Sign in with your phone").click();
+  await tv.getByAltText("Scan with the Streluxe app").waitFor();
+  const code = (await tv.locator(".pair-code").innerText()).replace(/ /g,"");
+  assert.match(code,/^[A-HJ-NP-Z2-9]{10}$/);
+  assert.equal((await tv.locator(".pair-screen img").evaluate(img => img.naturalWidth)) > 150,true);
+  assert.equal((await (await memberPost("pair-info",{code})).json()).device,"Android TV");
+  assert.equal((await memberPost("pair-approve",{code})).status(),200);
+  await tv.waitForSelector("#site-header");
+  assert.equal((await (await tv.request.get(origin + "/api/account/me")).json()).id,me.id);
+  assert.equal((await memberPost("pair-approve",{code})).status(),410);
+  await tv.close();
+  console.log("QR sign-in and one-time approval passed");
   assert.equal((await memberPost("invite",{name:"Other"})).status(),403);
   assert.equal((await memberPost("data",{account:"owner",field:"profiles",revision:0,value:[]})).status(),409);
   await member.goto(origin + "/settings");
