@@ -1,7 +1,8 @@
 import { reloadAppAsync } from "expo";
 import * as Network from "expo-network";
-import { AppState } from "react-native";
+import { AppState, Platform } from "react-native";
 import { saveSession, session } from "./session";
+import { File, Paths } from "expo-file-system";
 
 /** The app's own version of ../../../src/core/platform.ts, which Metro puts in its place. */
 
@@ -76,3 +77,19 @@ export function warnSync(message: string): void {
 
 /** There are no other tabs. */
 export function onStorage(): void {}
+
+export const client = Platform.OS;
+export function journalKeys(prefix:string) { return [prefix+":app"]; }
+export function writerID() { return "app"; }
+function storage(key: string) {
+  return new File(Paths.document, encodeURIComponent(session()?.server + "-" + key) + ".json");
+}
+export function deviceRead(key: string) {
+  const file = storage(key);
+  return file.exists ? file.textSync() : null;
+}
+export function deviceWrite(key: string, value: string | null) {
+  const file = storage(key);
+  if (value === null) { if (file.exists) file.delete(); }
+  else file.write(value);
+}

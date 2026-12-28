@@ -85,6 +85,48 @@ Automatic playback favors compatible streams. Enable **Prefer highest quality** 
   keyboard (arrow keys move between cards the way they lie on screen), visible focus, screen reader
   labels, reduced motion support, and clear messages when something is empty, broken or offline.
 
+## Personal viewing
+
+- Choose **Lists** on a title to create a named watchlist or add it to several lists. Open **My List**
+  to manage them. Each nonempty list has its own Home row and contributes to recommendations.
+  **Settings → Customize Home** moves and hides rows for the current profile.
+- **Play something** starts a suggestion. **Resume from another device** fetches the latest saved
+  progress for this profile and opens the most recently updated unfinished title. Pause on the first
+  device before switching. This does not remotely stop the first player.
+- Save a series to any list to see an in-app Home alert for its latest TMDB episode within 14 days of
+  airing. Watching it to completion or dismissing the alert clears it for this profile.
+- **Skip times** in the web player takes three timestamps in seconds for the current episode or film.
+  For example, `15, 85, 2500` makes Skip intro available from 15 until 85 seconds and Skip credits
+  available from 2500 seconds. Use `0, 0, 0` to clear. The phone player can mark the current position.
+  Autoplay prepares the next released episode in the final 90 seconds.
+- Changes made during an outage are queued on this device and retried on reconnect or your next
+  signed-in visit. Leave device storage enabled. The queue can contain list, search and history data.
+  Independent edits merge by title, episode or preference. For conflicting playheads the latest
+  update wins, including a rewind. Signing out normally waits for the queue to drain.
+
+### Parental controls
+
+Create a separate child profile. From an adult profile on the website, put approved movies and
+shows in My List. In **Settings → Parental controls**, pick the child profile, set a 4–8 digit
+household PIN and approve the list. Approval covers every episode of a show. Repeat to replace
+the snapshot or use the PIN to disable controls. Keep a copy of the PIN in a password manager.
+After five attempts the server limits further attempts until the five-minute window expires.
+
+The Worker checks playback and proxy access. One child profile can watch the approved titles
+without the PIN. Other profiles share the PIN. Permissions apply to the signed-in session, including
+other tabs. Switch to the child profile before handing over a device. Catalog information, artwork
+and external trailers are still visible. Existing offline copies cannot receive a policy update until
+the device reconnects. Remove downloads before handing over an offline device.
+
+### Playback health
+
+Automatic selection uses recent device results, the last successful source for a series, and
+seven-day platform statistics once a source has five attempts. The owner dashboard separates
+web, iOS and Android. It shows estimated median and p95 startup times in 250 ms buckets, fallback
+success, buffering seconds per playback hour and daily trends. A warning appears when the latest
+sample day's start rate drops at least 20 percentage points below earlier days, with five attempts
+in each group. Pre-migration samples have no platform or percentile data.
+
 ## Tech stack
 
 | Layer | Choice |
@@ -219,6 +261,8 @@ migrations/
   0001_init.sql D1 schema for streams and sources
   0002_accounts.sql Invite-only accounts, sessions and viewer data
   0003_metrics.sql Aggregate playback metrics
+  0004_playback.sql Player platform, startup buckets and elapsed time
+  0005_family.sql Household protection and session permissions
 tests/
   *.test.ts     Worker, router, store and catalog tests
   frontend.test.tsx  React rendering and interaction markup tests
@@ -240,7 +284,8 @@ player, for formats phones can't play by themselves, with Picture in Picture.
 Playwright package on the Node module path (`NODE_PATH`) and optionally a Chromium executable in
 `CHROMIUM_PATH`. The test creates a temporary Wrangler database, exercises access control,
 multi-device sync, search, video fallback, resume and revocation, then removes the test state.
-The normal `bun run check` suite requires no browser. Pull requests run the normal checks.
+The normal `bun run check` suite requires no browser. Pull requests also run the mobile checks and browser suite.
+The synthetic broken-source fallback must reach playback within ten seconds.
 Only main can migrate or deploy.
 
 ### Live playback benchmark

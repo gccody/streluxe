@@ -1,6 +1,6 @@
-import { useRouter } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, View } from "react-native";
+import { Platform, Pressable, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { activeProfile } from "#web/core/store";
 import { color, font, PAD } from "@/theme";
@@ -18,6 +18,7 @@ export function TopBar({ title, over }: { title?: string; /** Lies on the pictur
   const router = useRouter();
   const edges = useEdges();
   const profile = useStore(activeProfile);
+  if (Platform.OS === "ios") return null;
   return (
     <View style={[styles.bar, edges, over && styles.over]}>
       {title ? <T kind="title" accessibilityRole="header" numberOfLines={1} style={styles.flex}>{title}</T> : <T style={[styles.brand, styles.flex]}>STRELUXE</T>}
@@ -33,6 +34,7 @@ export function TopBar({ title, over }: { title?: string; /** Lies on the pictur
 export function BackBar({ title, children, over }: { title?: string; children?: ReactNode; over?: boolean }) {
   const router = useRouter();
   const edges = useEdges(6);
+  if (Platform.OS === "ios") return <Stack.Title>{title ?? ""}</Stack.Title>;
   return (
     <View style={[styles.bar, edges, over && styles.over]}>
       <RoundButton plain icon="back" label="Back" onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} />

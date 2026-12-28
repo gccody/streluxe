@@ -1,6 +1,7 @@
+import { Arrange } from "./Personal";
 import { setTV, tvMode } from "../app/tv";
 import { AccountSettings } from "./Account";
-import { signOut } from "../core/account";
+import { viewer, signOut } from "../core/account";
 import { useState, useSyncExternalStore } from "react";
 import {
   activeProfile,
@@ -29,9 +30,12 @@ export function Gel({ profile }: { profile: Pick<Profile, "name" | "gel"> }) {
 }
 export function Profiles({ managing }: { managing: boolean }) {
   const all = profiles();
+  const editable = !viewer?.kids || !!viewer.adult;
   return (
     <div className="gate">
       <h1>{managing ? "Manage profiles" : "Who’s watching?"}</h1>
+      {viewer?.kids && <input id="parent-pin" type="password" inputMode="numeric" maxLength={8}
+        autoComplete="off" placeholder="PIN for adult profiles" aria-label="Parent PIN"/>}
       <ul className="gate-tiles">
         {all.map((profile) => (
           <li key={profile.id}>
@@ -55,7 +59,7 @@ export function Profiles({ managing }: { managing: boolean }) {
             </button>
           </li>
         ))}
-        {all.length < MAX_PROFILES && (
+        {editable && all.length < MAX_PROFILES && (
           <li>
             <button className="gate-tile gate-tile--add" type="button" data-action="add-profile">
               <span className="gate-art">
@@ -66,14 +70,14 @@ export function Profiles({ managing }: { managing: boolean }) {
           </li>
         )}
       </ul>
-      <button
+      {editable && <button
         className={`btn ${managing ? "btn--primary" : "btn--secondary"}`}
         type="button"
         data-action="manage-profiles"
         data-managing={managing}
       >
         {managing ? "Done" : "Manage profiles"}
-      </button>
+      </button>}
       <button className="text-link" type="button" onClick={signOut}>Sign out</button>
     </div>
   );
@@ -87,7 +91,7 @@ export function ProfileMenu() {
         <Gel profile={active} />
         <span>{active.name}</span>
       </p>
-      {others.map((profile) => (
+      {!viewer?.kids && others.map((profile) => (
         <button
           key={profile.id}
           className="menu-item"
@@ -152,7 +156,7 @@ export function Settings() {
     <>
       <PageHead title="Settings" sub={profiles().length > 1 ? `Profile: ${activeProfile().name}` : ""} />
       <div className="settings">
-        <AccountSettings />
+        <AccountSettings /><Arrange />
         <section>
           <h2>Playback</h2>
           <label className="setting">

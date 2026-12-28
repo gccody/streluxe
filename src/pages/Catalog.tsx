@@ -1,3 +1,4 @@
+import { HomeTools, Lists } from "./Personal";
 import { Upcoming } from "./Discovery";
 import type { MediaType, TitleSummary } from "../../shared/types";
 import {
@@ -28,6 +29,7 @@ import { Chip, Empty, PageHead, Sort, typeChips, typeNames } from "../components
 export function Rows({ rows, home, notice }: { rows: PageRow[]; home: boolean; notice?: string | null }) {
   return (
     <>
+      {home && <HomeTools />}
       <div className="rows">
         {rows.map((row) => (
           <Row key={row.id} row={row} />
@@ -178,7 +180,7 @@ export function MyList({
   if (!list.length)
     return (
       <>
-        <PageHead title="My List" />
+        <PageHead title="My List" /><Lists />
         <Empty
           title="Nothing saved yet"
           text="Add films and shows with the + button and they’ll wait for you here on all your devices."
@@ -203,6 +205,7 @@ export function MyList({
           </>
         )}
       </PageHead>
+      <Lists />
       {shown.length ? (
         <Grid items={shown} />
       ) : (

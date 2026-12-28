@@ -55,7 +55,7 @@ export function pageView(current: Page, { managing, homeError, homeLoading, sear
       const titles = isHome ? home.hero : featured(current.mediaType, current.genre);
       const header = { subhead, featured: titles.length ? titles : null };
       const rows = isHome ? homeRows() : suggested ? browseRows(current.mediaType) : [];
-      if (!rows.length)
+      if (!rows.length && !(isHome && homeRows(true).length))
         return {
           ...grid,
           ...header,

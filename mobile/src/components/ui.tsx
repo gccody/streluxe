@@ -1,3 +1,4 @@
+import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from "expo-glass-effect";
 import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import type { ReactNode } from "react";
@@ -12,6 +13,13 @@ import type { Profile } from "#web/core/store";
 import { artColors, color, font, gels, PAD, RADIUS } from "@/theme";
 
 export type IconName = keyof typeof shapes;
+
+const glass = isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
+
+/** Keep the hit target and accessibility on the button, with UIKit drawing its background. */
+export function GlassBackground({ radius }: { radius: number }) {
+  return glass ? <GlassView pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: radius }]} /> : null;
+}
 
 export function Icon({ name, size, tint = color.white }: { name: IconName; size?: number; tint?: string }) {
   const { path, size: natural } = shapes[name];
@@ -59,12 +67,13 @@ export function Button({ label, icon, kind = "secondary", small, busy, disabled,
       disabled={disabled || busy}
       onPress={onPress}
       style={({ pressed }) => [
-        styles.button, small && styles.small, styles[kind],
+        styles.button, small && styles.small, !(glass && kind === "secondary") && styles[kind],
         (disabled || busy) && styles.disabled, pressed && styles.pressed, style,
       ]}
     >
+      {kind === "secondary" && <GlassBackground radius={small ? 20 : 23} />}
       {busy ? <ActivityIndicator color={ink} /> : icon && <Icon name={icon} tint={ink} />}
-      <T kind="label" tint={ink} numberOfLines={1}>{label}</T>
+      <T kind="label" tint={ink} numberOfLines={1} style={styles.buttonLabel}>{label}</T>
     </Pressable>
   );
 }
@@ -79,8 +88,9 @@ export function RoundButton({ icon, label, active, plain, onPress }: {
       accessibilityState={{ selected: active }}
       hitSlop={4}
       onPress={onPress}
-      style={({ pressed }) => [styles.round, plain && styles.plain, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.round, (plain || glass) && styles.plain, pressed && styles.pressed]}
     >
+      {!plain && <GlassBackground radius={22} />}
       <Icon name={icon} />
     </Pressable>
   );
@@ -172,8 +182,9 @@ export function Loading() {
 const styles = StyleSheet.create({
   button: {
     flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, minHeight: 46, paddingHorizontal: 22,
-    borderRadius: RADIUS,
+    borderRadius: glass ? 23 : RADIUS,
   },
+  buttonLabel: { flexShrink: 1 },
   small: { minHeight: 40, paddingHorizontal: 16 },
   primary: { backgroundColor: color.white },
   secondary: { backgroundColor: color.button },

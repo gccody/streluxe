@@ -43,7 +43,7 @@ async function exchange(server: string, action: "login" | "accept", secret: stri
 }
 
 export function SignIn({ onDone }: { onDone: () => void }) {
-  const { top, bottom } = useSafeAreaInsets();
+  const { top, bottom, left, right } = useSafeAreaInsets();
   const [address, setAddress] = useState(session()?.server || (Constants.expoConfig?.extra?.server as string) || "");
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
@@ -74,6 +74,7 @@ export function SignIn({ onDone }: { onDone: () => void }) {
   return (
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={styles.page}>
       <ScrollView
+        style={{ marginLeft: left, marginRight: right }}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[styles.content, { paddingTop: top + PAD, paddingBottom: bottom + PAD }]}
       >

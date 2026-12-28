@@ -42,6 +42,35 @@ beforeEach(() => void jest.useFakeTimers());
 afterEach(() => void jest.useRealTimers());
 
 describe("playback", () => {
+  test("background and PiP transitions save without restarting native playback",async()=>{
+    const t=setup();
+    await t.player.open(request);
+    t.ready();
+    t.calls.length=0;
+    t.player.checkpoint();
+    t.player.checkpoint();
+    expect(t.names()).toEqual(["save","save"]);
+    t.player.close();
+    t.calls.length=0;
+    t.player.checkpoint();
+    expect(t.names()).toEqual([]);
+  });
+  test("audio interruption saves once and waits for a native resume",async()=>{
+    const t=setup();
+    await t.player.open(request);
+    t.ready();
+    const count=t.names().filter(n=>n==="save").length;
+    t.status({paused:true});
+    t.status({paused:true});
+    jest.advanceTimersByTime(60000);
+    expect(t.player.getState().paused).toBe(true);
+    expect(t.names().filter(n=>n==="save")).toHaveLength(count+1);
+    expect(t.names()).not.toContain("play");
+    t.status({paused:false});
+    expect(t.player.getState().paused).toBe(false);
+    expect(t.loads()).toHaveLength(1);
+    t.player.close();
+  });
   test("plays the first source from where the viewer left off", async () => {
     const t = setup({ at: 120 });
     await t.player.open(request);

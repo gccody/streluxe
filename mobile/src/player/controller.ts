@@ -49,6 +49,7 @@ export interface PlayerDeps {
   startPosition(): number;
   online(): boolean;
   explain(error: unknown): string;
+  stats?: { fallback():void; reset():void; pause():void; play():void; tick():void };
   metric(stream: WatchStream, event: Metric, ms: number): void;
   /** Remember how a source did, for the next time there's a choice. */
   record(stream: WatchStream, startup?: number): void;
@@ -139,6 +140,7 @@ export function createController(deps: PlayerDeps) {
   const mine = (event: { id: number }): boolean => event.id === attempt;
 
   function halt(): void {
+    deps.stats?.pause();
     attempt++;
     goOn = null;
     clearTimeout(slowTimer);
@@ -195,7 +197,7 @@ export function createController(deps: PlayerDeps) {
     const more = automatic && index + 1 < state.streams.length;
     switch (deps.recovery(online, automatic, more, !!state.response?.partial, played)) {
       case "offline": return awaitConnection(() => start(index, { automatic, at }));
-      case "next": return start(index + 1, { automatic: true, at });
+      case "next": deps.stats?.fallback(); return start(index + 1, { automatic: true, at });
       case "refresh": return void open(request!, true);
       case "manual":
         return fail("This source won’t play", `${stream.provider} didn’t work here. Choose another source, or try again.`);
@@ -212,6 +214,7 @@ export function createController(deps: PlayerDeps) {
     abort?.abort();
     abort = new AbortController();
     const { signal } = abort;
+    deps.stats?.reset();
     request = next;
     requestedAt = deps.now();
     played = false;
@@ -302,6 +305,11 @@ export function createController(deps: PlayerDeps) {
       goOn = null;
       then?.();
     },
+    // Native playback owns audio focus and PiP. Only checkpoint here, so entering
+    // the system window never forces a pause or starts another source.
+    checkpoint() {
+      if (request && state.phase === "ready") deps.save();
+    },
     close() {
       deps.save();
       abort?.abort();
@@ -348,12 +356,15 @@ export function createController(deps: PlayerDeps) {
     },
     progress(event: ProgressEvent) {
       if (!mine(event) || state.phase !== "ready") return;
+      deps.stats?.tick();
       set({
         position: event.position, buffered: event.buffered, duration: event.duration || state.duration,
       });
     },
     status(event: StatusEvent) {
       if (!mine(event) || (state.phase !== "ready" && state.phase !== "ended")) return;
+      if (event.paused) deps.stats?.pause();
+      else if (!event.buffering) deps.stats?.play();
       const stopped = event.buffering && !state.buffering;
       if (event.paused && !state.paused) deps.save();
       set({
@@ -377,6 +388,7 @@ export function createController(deps: PlayerDeps) {
         set({ position: event.position });
         return giveUp();
       }
+      deps.stats?.pause();
       set({ phase: "ended", position: event.duration || event.position, buffering: false });
       deps.save();
       deps.finished();

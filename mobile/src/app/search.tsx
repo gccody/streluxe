@@ -1,6 +1,7 @@
-import { useRouter } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
-import { Pressable, StyleSheet, TextInput, View } from "react-native";
+import { Stack, useNavigation, useRouter, type NativeStackNavigationProp } from "expo-router";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
+import type { SearchBarCommands } from "react-native-screens";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { SearchResponse } from "#shared/types";
 import { explain, fetchSearch, isAbort } from "#web/core/api";
@@ -14,11 +15,21 @@ import { color, font, PAD, RADIUS } from "@/theme";
 
 export default function Search() {
   const router = useRouter();
+  const navigation = useNavigation<NativeStackNavigationProp<{ search: undefined }>>();
+  const search = useRef<SearchBarCommands>(null);
   const { bottom } = useSafeAreaInsets();
   const [text, setText] = useState("");
   const [found, setFound] = useState<{ query: string; data?: SearchResponse; error?: string } | null>(null);
   const recent = useStore(recentSearches);
   const query = text.trim();
+
+  useEffect(() => {
+    if (Platform.OS !== "ios") return;
+    // UIKit can focus the field once the navigation bar has finished its transition.
+    return navigation.addListener("transitionEnd", ({ data }) => {
+      if (!data.closing) search.current?.focus();
+    });
+  }, [navigation]);
 
   useEffect(() => {
     if (query.length < 2) return setFound(null);
@@ -44,7 +55,7 @@ export default function Search() {
           <T kind="heading">Recent searches</T>
           {recent.map((entry) => (
             <View key={entry} style={styles.recent}>
-              <Pressable accessibilityRole="button" onPress={() => setText(entry)} style={styles.recentText}>
+              <Pressable accessibilityRole="button" onPress={() => { search.current?.setText(entry); setText(entry); }} style={styles.recentText}>
                 <Icon name="recent" tint={color.muted} /><T tint={color.white} numberOfLines={1}>{entry}</T>
               </Pressable>
               <RoundButton plain icon="close" label={`Forget ${entry}`} onPress={() => forgetSearch(entry)} />
@@ -64,13 +75,23 @@ export default function Search() {
   const waiting = query.length >= 2 && found?.query !== query;
   return (
     <View style={styles.page}>
-      <BackBar>
-        <TextInput
-          autoFocus value={text} onChangeText={setText} onSubmitEditing={() => rememberSearch(query)} onBlur={() => items.length && rememberSearch(query)}
-          accessibilityLabel="Search titles" placeholder="Titles, people, genres" placeholderTextColor={color.muted}
-          autoCorrect={false} returnKeyType="search" clearButtonMode="while-editing" style={styles.input}
+      {Platform.OS === "ios" ? (
+        <Stack.SearchBar
+          ref={search} placeholder="Titles, people, genres" autoCapitalize="none" placement="stacked"
+          hideWhenScrolling={false} hideNavigationBar={false} obscureBackground={false}
+          onChangeText={({ nativeEvent }) => setText(nativeEvent.text)}
+          onSearchButtonPress={({ nativeEvent }) => { rememberSearch(nativeEvent.text); search.current?.blur(); }}
+          onBlur={() => items.length && rememberSearch(query)}
         />
-      </BackBar>
+      ) : (
+        <BackBar>
+          <TextInput
+            autoFocus value={text} onChangeText={setText} onSubmitEditing={() => rememberSearch(query)} onBlur={() => items.length && rememberSearch(query)}
+            accessibilityLabel="Search titles" placeholder="Titles, people, genres" placeholderTextColor={color.muted}
+            autoCorrect={false} returnKeyType="search" clearButtonMode="while-editing" style={styles.input}
+          />
+        </BackBar>
+      )}
       <Grid
         items={query.length < 2 ? [] : items} bottom={bottom}
         header={query.length < 2 ? start : people.length > 0 ? (

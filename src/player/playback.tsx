@@ -1,7 +1,7 @@
 import type Hls from "hls.js";
 import type { WatchStream } from "../../shared/types";
 import { Icon } from "../components/Title";
-import { accountRequest } from "../core/account";
+import { health } from "./health";
 import { preferences } from "../core/store";
 import type { PlayerHost } from "./player";
 import { OFFLINE, type PlayerView } from "./PlayerShell";
@@ -57,9 +57,10 @@ export function createPlayback(controls: Controls) {
   /** Since when the picture has stood still for want of data. */
   let stuckSince = 0;
 
+  const stats = health();
   function metric(event: "started" | "failed" | "interrupted" | "stall", ms = 0) {
     const stream = streams()[activeIndex];
-    if (stream) void accountRequest("metric", { stream: stream.id, event, ms: Math.round(ms) }).catch(() => {});
+    if (stream) stats.metric(stream,event,ms);
   }
 
   function say(text: string, busy = true): void {
@@ -102,6 +103,7 @@ export function createPlayback(controls: Controls) {
   }
 
   function stop(): void {
+    stats.pause();
     attempt++;
     ready = false;
     goOn = moveOn = null;
@@ -167,7 +169,7 @@ export function createPlayback(controls: Controls) {
       }
       switch (recovery(navigator.onLine, options.fallback, another(), partial(), played)) {
         case "offline": return awaitConnection(() => start(index, { ...options, at }));
-        case "next": return start(index + 1, { fallback: true, at });
+        case "next": stats.fallback(); return start(index + 1, { fallback: true, at });
         case "refresh": return refresh();
         case "manual": return fail("This source won’t play", `${stream.provider} didn’t work here. Choose another source, or try again.`);
         case "interrupted": return fail("Playback stopped", "No sources are responding. Check your connection and try again.");
@@ -230,6 +232,7 @@ export function createPlayback(controls: Controls) {
         recordPlayback(stream, performance.now() - startedAt);
         if (!played) performance.measure("streluxe:play-to-playing", { start: requestedAt });
       }
+      stats.play();
       refused = false;
       played = true;
       show();
@@ -256,6 +259,7 @@ export function createPlayback(controls: Controls) {
 
   function reset() {
     stop();
+    stats.reset();
     requestedAt = performance.now();
     played = false;
     resumedAt = 0;
@@ -265,7 +269,7 @@ export function createPlayback(controls: Controls) {
   }
 
   return {
-    start, stop, begin, say, fail, awaitConnection, setBuffering, reset, reconnect,
+    stats, start, stop, begin, say, fail, awaitConnection, setBuffering, reset, reconnect,
     get ready() { return ready; },
     get activeIndex() { return activeIndex; },
     get hls() { return hls; },

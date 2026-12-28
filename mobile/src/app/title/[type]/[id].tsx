@@ -1,3 +1,5 @@
+import { Download } from "@/components/downloads";
+import { Lists } from "@/components/personal";
 import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
@@ -76,7 +78,7 @@ export default function Title() {
   const mediaType: MediaType = params.type === "tv" ? "tv" : "movie";
   const id = Number.parseInt(params.id, 10);
   const router = useRouter();
-  const { bottom } = useSafeAreaInsets();
+  const { bottom, left, right } = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const [detail, setDetail] = useState(() => loadedTitle(mediaType, id));
   const [error, setError] = useState("");
@@ -108,8 +110,8 @@ export default function Title() {
   const seasons = detail?.mediaType === "tv" && boardSeasons(detail).length > 0;
   return (
     <View style={styles.page}>
-      <ScrollView contentContainerStyle={{ paddingBottom: bottom + 32 }}>
-        <Art item={item} path={item.backdropPath ?? item.posterPath} size="w1280" style={{ width, height: art, borderRadius: 0 }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: bottom + 32, paddingLeft: left, paddingRight: right }}>
+        <Art item={item} path={item.backdropPath ?? item.posterPath} size="w1280" style={{ marginLeft: -left, marginRight: -right, height: art, borderRadius: 0 }}>
           <LinearGradient colors={["rgba(0,0,0,0.55)", "transparent", "transparent", color.black]} locations={[0, 0.35, 0.5, 1]} style={StyleSheet.absoluteFill} />
         </Art>
         <View style={styles.copy}>
@@ -140,6 +142,8 @@ export default function Title() {
               />
             )}
           </View>
+          <Lists item={item}/>
+          <Download item={item} season={resume?.season} episode={resume?.episode}/>
           {!!detail?.tagline && <T tint={color.white}>{detail.tagline}</T>}
           <T>{item.overview || "No description yet."}</T>
         </View>

@@ -1,6 +1,7 @@
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { FlatList, Pressable, StyleSheet, View } from "react-native";
+import { FlatList, Platform, Pressable, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { TitleDetail } from "#shared/types";
 import { fetchTitle } from "#web/core/api";
 import { newReleases, topTen } from "#web/core/catalog";
@@ -45,17 +46,18 @@ function useUpcoming(active: boolean) {
 
 export default function New() {
   const router = useRouter();
+  const { top, bottom, left, right } = useSafeAreaInsets();
   const [tab, setTab] = useState<Tab>("releases");
   const upcoming = useUpcoming(tab === "upcoming");
   const items = tab === "top" ? topTen() : tab === "releases" ? newReleases() : upcoming.shows;
   return (
-    <View style={styles.page}>
+    <View style={[styles.page, Platform.OS === "ios" && { paddingLeft: left, paddingRight: right }]}>
       <TopBar title="New & Popular" />
-      <View style={styles.tabs}>
+      <View style={[styles.tabs, Platform.OS === "ios" && { marginTop: top }]}>
         {tabs.map(([id, label]) => <Chip key={id} label={label} active={id === tab} onPress={() => setTab(id)} />)}
       </View>
       <FlatList
-        key={tab} data={items} keyExtractor={keyOf} contentContainerStyle={styles.list}
+        key={tab} data={items} keyExtractor={keyOf} contentContainerStyle={[styles.list, Platform.OS === "ios" && { paddingBottom: bottom + PAD }]}
         ListEmptyComponent={tab === "upcoming" && upcoming.busy ? <Loading />
           : tab === "upcoming" ? <Empty title="No upcoming dates yet" text="Save a series to My List to follow its schedule." />
           : <Empty title="Nothing here yet" text="The catalog is empty at the moment." />}
@@ -88,7 +90,7 @@ export default function New() {
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: color.black },
-  tabs: { flexDirection: "row", gap: 8, paddingHorizontal: PAD, paddingVertical: 8 },
+  tabs: { flexDirection: "row", flexWrap: "wrap", gap: 8, paddingHorizontal: PAD, paddingVertical: 8 },
   list: { padding: PAD, gap: 30, flexGrow: 1 },
   entry: { gap: 10, maxWidth: 640, width: "100%", alignSelf: "center" },
   art: { width: "100%", aspectRatio: 16 / 9 },

@@ -88,7 +88,53 @@ try {
   await second.waitForSelector(".settings");
   assert.equal(await second.getByRole("switch",{name:/Play the next/}).isChecked(),false);
   assert.equal(await admin.getByRole("switch",{name:/Play the next/}).isChecked(),true);
-  console.log("Invitation, login, authorization, isolation and cross-device sync passed");
+  await member.context().setOffline(true);
+  await member.getByRole("switch",{name:/Play the next/}).click();
+  await member.locator("#sync-warning").waitFor();
+  const otherWrite=second.waitForResponse(r=>r.url().endsWith("/account/data") && r.request().method()==="POST");
+  await second.getByRole("switch",{name:/Prefer highest/}).click();
+  assert.equal((await otherWrite).status(),200);
+  const replay=member.waitForResponse(r=>r.url().endsWith("/account/data") && r.request().method()==="POST");
+  await member.context().setOffline(false);
+  assert.equal((await replay).status(),200);
+  await member.reload();
+  assert.equal(await member.getByRole("switch",{name:/Play the next/}).isChecked(),true);
+  await member.context().setOffline(true);
+  await member.getByRole("switch",{name:/Play the next/}).click();
+  await member.locator("#sync-warning").waitFor();
+  await member.goto("about:blank");
+  await member.context().setOffline(false);
+  const restored=member.waitForResponse(r=>r.url().endsWith("/account/data") && r.request().method()==="POST");
+  await member.goto(origin+"/settings");
+  assert.equal((await restored).status(),200);
+  assert.equal(await member.getByRole("switch",{name:/Play the next/}).isChecked(),false);
+  assert.equal(await member.getByRole("switch",{name:/Prefer highest/}).isChecked(),true);
+  console.log("Invitation, authorization, isolation and offline conflict recovery passed");
+  // Simulate a closed offline tab that advanced episode one and later watched
+  // episode two. A rewind on another device happened between those events.
+  const history = (episode, updatedAt, position, watchedAt) => ({
+    "tv:999": { item: { mediaType:"tv", id:999, title:"Offline fixture" }, season:1, episode, updatedAt,
+      parts: { "1x1": { position, duration:1000, updatedAt:watchedAt },
+        ...(episode===2 ? { "1x2":{position:50,duration:1000,updatedAt} } : {}) } },
+  });
+  const base = history(1,100,100,100);
+  const local = history(2,400,200,200);
+  const remote = history(1,300,90,300);
+  const field = "guest:progress";
+  for (const [revision,value] of [base,remote].entries())
+    assert.equal((await memberPost("data",{field,value,revision})).status(),200);
+  await member.evaluate(({id,field,base,local}) => {
+    localStorage.setItem("streluxe:outbox-"+id+":closed", JSON.stringify([
+      {field,revision:1,base:JSON.stringify(base),value:JSON.stringify(local)},
+    ]));
+  },{id:me.id,field,base,local});
+  const replayed = member.waitForResponse(r => r.url().endsWith("/account/data") &&
+    r.request().method()==="POST" && r.request().postDataJSON().field===field);
+  await member.reload();
+  assert.equal((await replayed).status(),200);
+  const {rows} = await (await member.request.get(origin+"/api/account/data")).json();
+  assert.deepEqual(JSON.parse(rows.find(row=>row.field===field).value),history(2,400,90,300));
+  console.log("Cross-device rewind and later episode progress both survived sync");
   assert.equal((await second.request.get(origin + "/api/account/metrics")).status(),403);
   await second.getByRole("switch",{name:/TV mode/}).click();
   await second.reload();
@@ -110,6 +156,12 @@ try {
   await button(member,"Reset filters").click();
   await member.locator('#content a[href^="/title/tv/1396"]').first().click();
   await member.locator('#dialog-root a[href="/watch/tv/1396/1/1"]').first().waitFor();
+  await button(member,"Lists").click();
+  member.once("dialog",dialog=>dialog.accept("Weekend"));
+  const created=member.waitForResponse(r=>r.url().endsWith("/account/data") && r.request().postDataJSON()?.field==="library");
+  await button(member,"New list").click();
+  assert.equal((await created).status(),200);
+  await button(member,"✓ Weekend").waitFor();
   const video = join(state,"test.webm");
   execFileSync("ffmpeg",["-v","error","-f","lavfi","-i","color=c=blue:s=160x90:r=8:d=180","-c:v","libvpx","-threads","2",video]);
   const stream = { source:"fixture", provider:"Fixture", label:"Test", format:"webm", quality:720, qualityLabel:"720p" };
@@ -127,6 +179,12 @@ try {
   await member.waitForFunction(() => document.querySelector("video")?.currentTime > 0);
   assert.ok((await member.locator("video").evaluate(v => v.currentSrc)).endsWith("/working.webm"));
   assert.equal(await member.evaluate(() => performance.getEntriesByName("streluxe:play-to-playing").length),1);
+  const startup = await member.evaluate(() => performance.getEntriesByName("streluxe:play-to-playing")[0].duration);
+  assert.ok(startup < 10000, "Synthetic fallback took " + startup + " ms");
+  member.once("dialog", dialog => dialog.accept("0, 35, 150"));
+  await button(member,"Skip times").click();
+  await button(member,"Skip intro").click();
+  await member.waitForFunction(() => document.querySelector("video")?.currentTime >= 34);
   await member.keyboard.press("s");
   await member.locator("[data-speed='1.5']").click();
   assert.equal(await member.locator("video").evaluate(v => v.playbackRate),1.5);
@@ -142,7 +200,9 @@ try {
   await member.setViewportSize({width:1920,height:1080});
   await member.goto(origin + "/settings");
   await member.getByRole("switch",{name:/TV mode/}).click();
-  await member.goto(origin + "/watch/tv/1396/1/1");
+  await member.goto(origin + "/");
+  await button(member,"Resume from another device").click();
+  await member.waitForURL(origin + "/watch/tv/1396/1/1");
   await member.waitForFunction(() => document.querySelector("video")?.currentTime >= 64);
   await member.keyboard.press("ArrowDown");
   await member.waitForSelector("[data-do=toggle]:focus");
@@ -158,11 +218,31 @@ try {
   await admin.locator(".metrics-table").getByText("broken").waitFor();
   await member.route("**/api/title/tv/1396", async route => {
     const response = await route.fetch();
-    await route.fulfill({json:{...await response.json(),nextAir:{season:6,episode:1,date:"2099-01-05",name:"Schedule fixture"}}});
+    await route.fulfill({json:{...await response.json(),lastAir:{season:5,episode:16,date:new Date().toISOString().slice(0,10)},nextAir:{season:6,episode:1,date:"2099-01-05",name:"Schedule fixture"}}});
   });
+  await member.goto(origin + "/");
+  await member.getByText(/New episode · Breaking Bad/).waitFor();
+  await button(member,"Dismiss").click();
+  await member.goto(origin + "/my-list");
+  await button(member,"Weekend · 1").click();
+  await member.getByRole("heading",{name:"Weekend",exact:true}).waitFor();
   await member.goto(origin + "/new?tab=upcoming");
   await member.getByText(/Schedule fixture/).waitFor();
   console.log("TV controls, filters, player options, metrics and episode schedule passed");
+  assert.equal((await memberPost("data",{field:"profiles",revision:0,value:[
+    {id:"main",name:"Adult",gel:"amber"},{id:"child",name:"Child",gel:"blue"}
+  ]})).status(),200);
+  assert.equal((await memberPost("family",{kids:"child",pin:"1234",allowed:[]})).status(),200);
+  assert.equal((await member.request.get(origin+"/api/watch/movie/1")).status(),403);
+  assert.equal((await member.request.get(origin+"/api/stream/1")).status(),403);
+  assert.equal((await memberPost("profile",{profile:"main",pin:"3333"})).status(),403);
+  await member.goto(origin+"/");
+  await member.getByLabel("Parent PIN").fill("1234");
+  await member.locator('[data-profile="main"]').first().click();
+  await button(member,"Play something").waitFor();
+  assert.equal((await member.request.get(origin+"/api/account/ranking?platform=web")).status(),200);
+  assert.equal((await memberPost("family",{kids:null,pin:"1234"})).status(),200);
+  console.log("Parent PIN and playback restrictions passed");
   admin.on("dialog", d => d.accept());
   await button(admin,"Revoke").click();
   await admin.getByText("Revoked",{exact:true}).waitFor();

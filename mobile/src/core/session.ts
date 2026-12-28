@@ -6,6 +6,7 @@ export interface Session {
   server: string;
   /** The session cookie, "name=value". */
   cookie: string | null;
+  offlineAccount?:string;
 }
 
 const KEY = "session";

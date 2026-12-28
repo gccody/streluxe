@@ -49,7 +49,9 @@ export function PlayerShell({ view }: { view: PlayerView }) {
       <div className="player-rest" data-el="rest">
         {view.rest}
       </div>
+      <button className="btn btn--primary player-skip" data-do="skip-marker" data-el="skip-marker" hidden>Skip intro</button>
       <div className="player-top">
+        <button className="text-link" data-do="markers">Skip times</button>
         {control("exit", "Back", <Icon name="back" />)}
         <div className="player-heading">
           <h2 data-el="title"></h2>

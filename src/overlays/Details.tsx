@@ -1,3 +1,4 @@
+import { Lists } from "../pages/Personal";
 import { ratingOf } from "../core/store";
 import { Fragment, useState } from "react";
 import type { TitleSummary, TitleDetail, ProviderGroup } from "../../shared/types";
@@ -62,6 +63,7 @@ function Artwork({ item, detail }: Props) {
             <span>{playLabel(resume, true)}</span>
           </a>
           <ListButton item={item} long />
+          <Lists item={item} />
           {detail?.trailerKey && (
             <button
               className="btn btn--secondary"

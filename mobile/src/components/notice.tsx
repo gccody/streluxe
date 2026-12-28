@@ -12,29 +12,34 @@ let show: (message: Message) => void = () => {};
 export function tell(text: string, action?: Message["action"]): void {
   show({ text, action });
 }
-onSyncWarning((text) => tell(text));
+let pending = "";
+let updateWarning: ((text:string)=>void) | undefined;
+onSyncWarning((text) => { pending=text; updateWarning?.(text); });
 
 export function Notice() {
+  const [warning,setWarning] = useState(pending);
   const [message, setMessage] = useState<Message | null>(null);
   const { bottom, left, right } = useSafeAreaInsets();
   useEffect(() => {
+    updateWarning=setWarning;
+    setWarning(pending);
     show = (next) => {
       setMessage(next);
       AccessibilityInfo.announceForAccessibility(next.text);
     };
-    return () => { show = () => {}; };
+    return () => { updateWarning=undefined; show = () => {}; };
   }, []);
   useEffect(() => {
     if (!message) return;
     const timer = setTimeout(() => setMessage(null), message.action ? 6000 : 4000);
     return () => clearTimeout(timer);
   }, [message]);
-  if (!message) return null;
+  if (!message && !warning) return null;
   return (
     <View pointerEvents="box-none" style={[styles.place, { bottom: bottom + 72, paddingLeft: left + PAD, paddingRight: right + PAD }]}>
       <View style={styles.box}>
-        <T tint={color.white} style={styles.text}>{message.text}</T>
-        {message.action && (
+        <T tint={color.white} style={styles.text}>{message?.text ?? warning}</T>
+        {message?.action && (
           <Button small label={message.action.label} onPress={() => { message.action?.run(); setMessage(null); }} />
         )}
       </View>

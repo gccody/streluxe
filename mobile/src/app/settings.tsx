@@ -1,6 +1,8 @@
+import { Downloads } from "@/components/downloads";
+import { Arrange } from "@/components/personal";
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import { Alert, ScrollView, StyleSheet, Switch, View } from "react-native";
+import { ActionSheetIOS, Alert, Platform, ScrollView, StyleSheet, Switch, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { signOut, viewer } from "#web/core/account";
 import { plural } from "#web/components/ui";
@@ -22,15 +24,40 @@ function Setting({ title, text, children }: { title: string; text?: string; chil
   );
 }
 
-function Toggle({ title, text, name }: { title: string; text: string; name: "autoplayNext" | "bestQuality" }) {
+function Toggle({ title, text, name }: { title: string; text: string; name: "autoplayNext" | "bestQuality" | "zoomToFill" }) {
   const value = useStore(preferences)[name];
   return (
     <Setting title={title} text={text}>
       <Switch
         accessibilityLabel={title} value={value} onValueChange={(next) => setPreferences({ [name]: next })}
-        trackColor={{ true: color.red, false: "#555" }} thumbColor={color.white}
+        {...(Platform.OS !== "ios" && { trackColor: { true: color.red, false: "#555" }, thumbColor: color.white })}
       />
     </Setting>
+  );
+}
+
+const sizeLabels = SUBTITLE_SIZES.map((size) => size[0]!.toUpperCase() + size.slice(1));
+
+function SubtitleSize() {
+  const { subtitleSize } = useStore(preferences);
+  if (Platform.OS === "ios") {
+    return (
+      <Button small label={sizeLabels[SUBTITLE_SIZES.indexOf(subtitleSize)]!} icon="chevronRight" onPress={() => {
+        ActionSheetIOS.showActionSheetWithOptions({
+          title: "Subtitle size", options: [...sizeLabels, "Cancel"], cancelButtonIndex: sizeLabels.length,
+        }, (index) => {
+          const size = SUBTITLE_SIZES[index];
+          if (size) setPreferences({ subtitleSize: size });
+        });
+      }} />
+    );
+  }
+  return (
+    <View style={styles.chips}>
+      {SUBTITLE_SIZES.map((size, index) => (
+        <Chip key={size} label={sizeLabels[index]!} active={size === subtitleSize} onPress={() => setPreferences({ subtitleSize: size })} />
+      ))}
+    </View>
   );
 }
 
@@ -51,8 +78,7 @@ function Clear({ title, count, kind, noun = "title", nouns }: {
 
 export default function Settings() {
   const router = useRouter();
-  const { bottom } = useSafeAreaInsets();
-  const { subtitleSize } = useStore(preferences);
+  const { bottom, left, right } = useSafeAreaInsets();
   const profile = useStore(activeProfile);
   const several = useStore(() => profiles().length > 1);
   const counts = useStore(() => ({
@@ -62,7 +88,10 @@ export default function Settings() {
   return (
     <View style={styles.page}>
       <BackBar title="Settings" />
-      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: bottom + 32 }]}>
+      <ScrollView
+        style={{ marginLeft: left, marginRight: right }} contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={[styles.content, { paddingBottom: (Platform.OS === "ios" ? 0 : bottom) + 32 }]}
+      >
         <View style={styles.who}>
           <Gel profile={profile} size={56} />
           <View style={styles.flex}>
@@ -72,15 +101,14 @@ export default function Settings() {
           {several && <Button small label="Switch" onPress={() => router.push("/profiles")} />}
         </View>
         <View style={styles.group}>
+          <Arrange/>
+          <Downloads/>
           <T kind="heading">Playback</T>
+          <Toggle name="zoomToFill" title="Zoom to Fill" text="Leave off for Zoom to Fit and see the whole picture. Turn on to fill the screen by cropping the edges." />
           <Toggle name="autoplayNext" title="Play the next episode" text="Goes on by itself when an episode ends." />
           <Toggle name="bestQuality" title="Prefer highest quality" text="Waits for all sources and tries the highest resolution first. Uses more data." />
           <Setting title="Subtitle size">
-            <View style={styles.chips}>
-              {SUBTITLE_SIZES.map((size) => (
-                <Chip key={size} label={size[0]!.toUpperCase() + size.slice(1)} active={size === subtitleSize} onPress={() => setPreferences({ subtitleSize: size })} />
-              ))}
-            </View>
+            <SubtitleSize />
           </Setting>
         </View>
         <View style={styles.group}>
