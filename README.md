@@ -285,6 +285,16 @@ to save direct files, manage transfers and sync progress after offline viewing.
 In the web player, choose **Play on TV** for AirPlay or Google Cast. The TV needs network
 access to your site and support for the selected format. See [casting and remote controls](docs/casting.md).
 
+**Android TV** uses the same APK as the [mobile app](mobile/README.md). Build for the TV’s CPU
+architecture and launch **Streluxe TV** from the TV launcher. Enter your site's HTTPS origin,
+choose **Open Streluxe**, then sign in. The TV uses the system WebView and the website's player.
+Use the directional pad and OK to browse. Back returns from Home to the site picker.
+Sign out in Settings before leaving a shared TV.
+
+**Apple TV** has a [separate SwiftUI project](tv/apple/README.md) for tvOS 17 and later.
+It supports browsing, search, episode selection and AVKit playback for HLS and MP4.
+It uses child access when family controls are enabled and does not sync progress yet.
+
 ## Browser tests
 
 `bun run test:e2e` uses Node, Playwright with Chromium, and FFmpeg with libvpx. Provide an existing

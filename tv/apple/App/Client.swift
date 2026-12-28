@@ -1,0 +1,218 @@
+import Foundation
+
+struct Account: Decodable {
+    let id: String
+    let name: String
+    let kids: String?
+}
+
+struct Title: Decodable, Hashable {
+    enum Kind: String, Decodable { case movie, tv }
+    let id: Int
+    let mediaType: Kind
+    let title: String
+    let year: String?
+    let overview: String
+    let posterPath: String?
+    let backdropPath: String?
+
+    var key: String { "\(mediaType.rawValue)/\(id)" }
+    var artwork: URL? {
+        guard let path = backdropPath ?? posterPath else { return nil }
+        return URL(string: "https://image.tmdb.org/t/p/w780")?.appendingPathComponent(path)
+    }
+}
+
+struct Shelf: Decodable, Identifiable {
+    let id: String
+    let title: String
+    let items: [Title]
+}
+
+struct Season: Decodable, Identifiable {
+    let seasonNumber: Int
+    let name: String
+    let episodeCount: Int
+    var id: Int { seasonNumber }
+}
+
+struct Detail: Decodable {
+    struct Upcoming: Decodable {
+        let season: Int
+        let episode: Int
+        let date: String
+    }
+    let seasons: [Season]
+    let nextAir: Upcoming?
+
+    var available: [Season] {
+        let today = Date.now.ISO8601Format(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
+        return seasons.compactMap { season in
+            var count = season.episodeCount
+            if let nextAir, nextAir.date > today {
+                if season.id > nextAir.season { return nil }
+                if season.id == nextAir.season { count = min(count, nextAir.episode - 1) }
+            }
+            guard count > 0 else { return nil }
+            return Season(seasonNumber: season.id, name: season.name, episodeCount: count)
+        }.sorted { $0.id < $1.id }
+    }
+}
+
+struct Selection: Identifiable {
+    let id = UUID()
+    let title: Title
+    var season: Int?
+    var episode: Int?
+}
+
+struct Stream: Decodable {
+    let id: Int
+    let format: String
+}
+
+struct SiteError: LocalizedError {
+    let message: String
+    init(_ message: String) { self.message = message }
+    var errorDescription: String? { message }
+}
+
+private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
+struct Credentials: Codable {
+    let origin: String
+    let token: String
+}
+
+struct Client {
+    private static let transport: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies = false
+        config.httpCookieStorage = nil
+        config.urlCache = nil
+        config.timeoutIntervalForRequest = 45
+        return URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil)
+    }()
+    let credentials: Credentials
+    private let session: URLSession
+
+    init(_ credentials: Credentials, session: URLSession? = nil) {
+        self.credentials = credentials
+        self.session = session ?? Self.transport
+    }
+
+    static func origin(_ input: String) throws -> String {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let parts = URLComponents(string: trimmed),
+              parts.scheme?.lowercased() == "https", let host = parts.host, !host.isEmpty,
+              parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
+              ["", "/"].contains(parts.percentEncodedPath),
+              let url = parts.url, let name = url.host()?.lowercased() else {
+            throw SiteError("Use your site's HTTPS address, such as https://watch.example.com.")
+        }
+        let port = parts.port.flatMap { $0 == 443 ? nil : ":\($0)" } ?? ""
+        return "https://" + name + port
+    }
+
+    static func login(site: String, key: String, session: URLSession? = nil) async throws -> Client {
+        let origin = try Self.origin(site)
+        let secret = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard secret.range(of: #"^[A-Za-z0-9_-]{43}$"#, options: .regularExpression) != nil else {
+            throw SiteError("Enter your 43-character sign-in key.")
+        }
+        let guest = Client(Credentials(origin: origin, token: ""), session: session)
+        let (_, response) = try await guest.request("/api/account/login", body: ["secret": secret])
+        guard let header = response.value(forHTTPHeaderField: "Set-Cookie"), let url = response.url,
+              let cookie = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": header], for: url)
+                .first(where: { $0.name == "__Host-session" && $0.isSecure }),
+              cookie.value.range(of: #"^[A-Za-z0-9_-]{43}$"#, options: .regularExpression) != nil else {
+            throw SiteError("The site did not return a valid session.")
+        }
+        return Client(Credentials(origin: origin, token: cookie.value), session: session)
+    }
+
+    private func request(_ path: String, query: [URLQueryItem] = [],
+                         body: [String: Any]? = nil) async throws -> (Data, HTTPURLResponse) {
+        guard var parts = URLComponents(string: credentials.origin + path) else { throw URLError(.badURL) }
+        if !query.isEmpty {
+            parts.queryItems = query
+            parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        }
+        guard let url = parts.url else { throw URLError(.badURL) }
+        var request = URLRequest(url: url)
+        if !credentials.token.isEmpty {
+            request.setValue("__Host-session=" + credentials.token, forHTTPHeaderField: "Cookie")
+        }
+        if let body {
+            request.httpMethod = "POST"
+            request.setValue(credentials.origin, forHTTPHeaderField: "Origin")
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        }
+        let (data, response) = try await session.data(for: request)
+        try Task.checkCancellation()
+        guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
+        switch http.statusCode {
+        case 200: return (data, http)
+        case 401: throw SiteError(credentials.token.isEmpty ? "Check the site and sign-in key." :
+            "This session has expired. Sign out in Account, then sign in again.")
+        case 403: throw SiteError("This title is unavailable. Check the approved titles on your site.")
+        default: throw SiteError("The site could not complete this request. Try again.")
+        }
+    }
+
+    func me() async throws -> Account {
+        let (data, _) = try await request("/api/account/me")
+        return try JSONDecoder().decode(Account.self, from: data)
+    }
+
+    func shelves(search: String?) async throws -> [Shelf] {
+        if let search {
+            struct Results: Decodable { let results: [Title] }
+            let (data, _) = try await request("/api/search", query: [.init(name: "q", value: search)])
+            let items = try JSONDecoder().decode(Results.self, from: data).results
+            return items.isEmpty ? [] : [Shelf(id: "search", title: "Search results", items: items)]
+        }
+        struct Home: Decodable { let rows: [Shelf] }
+        let (data, _) = try await request("/api/home")
+        return try JSONDecoder().decode(Home.self, from: data).rows.filter { !$0.items.isEmpty }
+    }
+
+    func seasons(_ title: Title) async throws -> [Season] {
+        let (data, _) = try await request("/api/title/" + title.key)
+        return try JSONDecoder().decode(Detail.self, from: data).available
+    }
+
+    func streams(_ selection: Selection) async throws -> [Stream] {
+        struct Offers: Decodable { let streams: [Stream] }
+        var query = [URLQueryItem(name: "title", value: selection.title.title)]
+        if let year = selection.title.year { query.append(.init(name: "year", value: year)) }
+        if let season = selection.season, let episode = selection.episode {
+            query += [.init(name: "season", value: String(season)), .init(name: "episode", value: String(episode))]
+        }
+        let (data, _) = try await request("/api/watch/" + selection.title.key, query: query)
+        let all = try JSONDecoder().decode(Offers.self, from: data).streams
+        return all.filter { $0.id > 0 && ["hls", "mp4"].contains($0.format) }
+    }
+
+    func grant(_ stream: Stream, account: Account) async throws -> URL {
+        struct Grant: Decodable { let url: URL; let expires: TimeInterval }
+        let (data, _) = try await request("/api/account/cast", body: ["stream": stream.id, "account": account.id])
+        let grant = try JSONDecoder().decode(Grant.self, from: data)
+        guard grant.expires > Date.now.timeIntervalSince1970,
+              grant.url.absoluteString.hasPrefix(credentials.origin + "/api/cast/") else {
+            throw SiteError("The playback link is unavailable. Please try again.")
+        }
+        return grant.url
+    }
+
+    func logout(_ account: Account) async throws {
+        _ = try await request("/api/account/logout", body: ["account": account.id])
+    }
+}

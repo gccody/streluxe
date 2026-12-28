@@ -1,0 +1,99 @@
+// !$*UTF8*$!
+{
+    archiveVersion = 1;
+    classes = {};
+    objectVersion = 77;
+    objects = {
+        A10000000000000000000001 = {
+            isa = PBXProject;
+            buildConfigurationList = A10000000000000000000002;
+            compatibilityVersion = "Xcode 16.0";
+            developmentRegion = en;
+            knownRegions = (en, Base);
+            mainGroup = A10000000000000000000003;
+            preferredProjectObjectVersion = 77;
+            productRefGroup = A10000000000000000000004;
+            projectDirPath = "";
+            projectRoot = "";
+            targets = (A10000000000000000000005);
+        };
+        A10000000000000000000002 = {
+            isa = XCConfigurationList;
+            buildConfigurations = (A10000000000000000000006, A10000000000000000000007);
+            defaultConfigurationIsVisible = 0;
+            defaultConfigurationName = Release;
+        };
+        A10000000000000000000003 = {
+            isa = PBXGroup;
+            children = (A10000000000000000000010, A10000000000000000000008, A10000000000000000000004);
+            sourceTree = "<group>";
+        };
+        A10000000000000000000004 = {
+            isa = PBXGroup;
+            children = (A10000000000000000000009);
+            name = Products;
+            sourceTree = "<group>";
+        };
+        A10000000000000000000005 = {
+            isa = PBXNativeTarget;
+            buildConfigurationList = A1000000000000000000000A;
+            buildPhases = (A1000000000000000000000B, A1000000000000000000000C, A1000000000000000000000D);
+            buildRules = ();
+            dependencies = ();
+            fileSystemSynchronizedGroups = (A10000000000000000000008);
+            name = StreluxeTV;
+            productName = StreluxeTV;
+            productReference = A10000000000000000000009;
+            productType = "com.apple.product-type.application";
+        };
+        A10000000000000000000006 = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                SDKROOT = appletvos;
+                TVOS_DEPLOYMENT_TARGET = 17.0;
+                SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+                SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+            };
+            name = Debug;
+        };
+        A10000000000000000000007 = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                SDKROOT = appletvos;
+                TVOS_DEPLOYMENT_TARGET = 17.0;
+            };
+            name = Release;
+        };
+        A10000000000000000000008 = { isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
+        A10000000000000000000009 = {
+            isa = PBXFileReference;
+            explicitFileType = wrapper.application;
+            includeInIndex = 0;
+            path = StreluxeTV.app;
+            sourceTree = BUILT_PRODUCTS_DIR;
+        };
+        A1000000000000000000000A = {
+            isa = XCConfigurationList;
+            buildConfigurations = (A1000000000000000000000E, A1000000000000000000000F);
+            defaultConfigurationIsVisible = 0;
+            defaultConfigurationName = Release;
+        };
+        A1000000000000000000000B = { isa = PBXSourcesBuildPhase; files = (); };
+        A1000000000000000000000C = { isa = PBXFrameworksBuildPhase; files = (); };
+        A1000000000000000000000D = { isa = PBXResourcesBuildPhase; files = (); };
+        A1000000000000000000000E = {
+            isa = XCBuildConfiguration;
+            baseConfigurationReference = A10000000000000000000010;
+            buildSettings = {};
+            name = Debug;
+        };
+        A1000000000000000000000F = {
+            isa = XCBuildConfiguration;
+            baseConfigurationReference = A10000000000000000000010;
+            buildSettings = {};
+            name = Release;
+        };
+        A10000000000000000000010 = { isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = TV.xcconfig; sourceTree = SOURCE_ROOT; };
+    };
+    rootObject = A10000000000000000000001;
+}
