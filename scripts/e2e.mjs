@@ -21,9 +21,9 @@ let server, browser;
 try {
   execFileSync(wrangler, ["d1","migrations","apply","streluxe-db","--local","--persist-to",state], { env });
   execFileSync(wrangler, ["d1","execute","streluxe-db","--local","--persist-to",state,"--command",
-    `INSERT INTO streams (id,media_key,media_type,tmdb_id,source,provider,url,checked_at,created_at,updated_at)
-      VALUES (1,'test','movie',1,'broken','Fixture','https://test.invalid/1',1,1,1),
-             (2,'test','movie',1,'working','Fixture','https://test.invalid/2',1,1,1)`], {env});
+    `INSERT INTO streams (id,media_key,media_type,tmdb_id,source,provider,url,format,checked_at,created_at,updated_at)
+      VALUES (1,'test','movie',1,'broken','Fixture','https://test.invalid/1','webm',1,1,1),
+             (2,'test','movie',1,'working','Fixture','https://test.invalid/2','webm',1,1,1)`], {env});
   const owner = execFileSync("node", ["scripts/owner.mjs",origin], { env, encoding:"utf8" }).trim().split("\n").at(-1);
   server = spawn(wrangler, ["dev","--port",port,"--persist-to",state,"--var","TMDB_API_KEY:", "--var","TMDB_READ_TOKEN:"],
     { env, detached:true, stdio:["ignore","pipe","inherit"] });
@@ -166,18 +166,20 @@ try {
   execFileSync("ffmpeg",["-v","error","-f","lavfi","-i","color=c=blue:s=160x90:r=8:d=180","-c:v","libvpx","-threads","2",video]);
   const stream = { source:"fixture", provider:"Fixture", label:"Test", format:"webm", quality:720, qualityLabel:"720p" };
   await member.route("**/api/watch/**", route => route.fulfill({ json:{ streams:[
-    { ...stream, id:1, playUrl:"/broken.webm" },{ ...stream, id:2, playUrl:"/working.webm" }
+    { ...stream, id:1, playUrl:"/api/stream/1" },{ ...stream, id:2, playUrl:"/api/stream/2" }
   ],errors:[] } }));
-  await member.route("**/broken.webm", route => route.fulfill({status:503,body:"Unavailable"}));
+  await member.route("**/api/stream/1", route => route.fulfill({status:503,body:"Unavailable"}));
   const file = readFileSync(video);
-  await member.route("**/working.webm", route => {
+  const serveClip = route => {
     const start = Number(route.request().headers().range?.match(/bytes=(\d+)/)?.[1] ?? 0);
     return route.fulfill({ status:206, contentType:"video/webm", body:file.subarray(start),
       headers:{"Accept-Ranges":"bytes","Content-Range":`bytes ${start}-${file.length-1}/${file.length}`} });
-  });
+  };
+  await member.route("**/api/stream/2", serveClip);
+  await member.route("**/api/cast/**", serveClip);
   await member.locator('#dialog-root a[href="/watch/tv/1396/1/1"]').first().click();
   await member.waitForFunction(() => document.querySelector("video")?.currentTime > 0);
-  assert.ok((await member.locator("video").evaluate(v => v.currentSrc)).endsWith("/working.webm"));
+  assert.ok((await member.locator("video").evaluate(v => v.currentSrc)).endsWith("/api/stream/2"));
   assert.equal(await member.evaluate(() => performance.getEntriesByName("streluxe:play-to-playing").length),1);
   const startup = await member.evaluate(() => performance.getEntriesByName("streluxe:play-to-playing")[0].duration);
   assert.ok(startup < 10000, "Synthetic fallback took " + startup + " ms");
@@ -210,6 +212,85 @@ try {
   await member.waitForFunction(() => document.querySelector("video")?.paused);
   await member.keyboard.press("ArrowRight");
   assert.notEqual(await member.evaluate(() => document.activeElement.dataset.do),"toggle");
+  const remoteKey = (key,repeat=false) => member.evaluate(({key,repeat}) =>
+    document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key,repeat,bubbles:true,cancelable:true})),
+    {key,repeat});
+  await remoteKey("MediaPlayPause",true);
+  assert.equal(await member.locator("video").evaluate(v => v.paused),true);
+  await remoteKey("MediaPlay");
+  await member.waitForFunction(() => !document.querySelector("video").paused);
+  await remoteKey("MediaPause");
+  await member.waitForFunction(() => document.querySelector("video").paused);
+  const beforeSeek = await member.locator("video").evaluate(v => v.currentTime);
+  await remoteKey("MediaFastForward");
+  await member.waitForFunction(before => document.querySelector("video").currentTime >= before + 9,beforeSeek);
+
+  // Stub only the device APIs. The sender uses real local D1 grants and the
+  // AirPlay video element decodes the same synthetic WebM as the local player.
+  await member.evaluate(() => {
+    const media = window.castFixture = {
+      playerState:"PLAYING",
+      getEstimatedTime() { return this.at; },
+      seek(request,done) { this.at = request.currentTime; done(); },
+      pause(_,done) { this.playerState = "PAUSED"; done(); },
+      play(_,done) { this.playerState = "PLAYING"; done(); },
+    };
+    const session = {
+      getCastDevice:() => ({friendlyName:"Test TV"}),
+      getMediaSession:() => media,
+      endSession(stop) { media.stopped = stop; },
+      async loadMedia(request) { media.media = request.media; media.at = request.currentTime; },
+    };
+    const context = { setOptions(){}, async requestSession(){}, getCurrentSession:() => session };
+    window.cast = {framework:{CastContext:{getInstance:() => context}}};
+    window.chrome ??= {};
+    window.chrome.cast = {
+      AutoJoinPolicy:{PAGE_SCOPED:"page"},
+      media:{
+        DEFAULT_MEDIA_RECEIVER_APP_ID:"default",
+        MediaInfo:class { constructor(contentId,contentType) { Object.assign(this,{contentId,contentType}); } },
+        LoadRequest:class { constructor(media) { this.media = media; } },
+        SeekRequest:class {},
+      },
+    };
+    HTMLVideoElement.prototype.webkitShowPlaybackTargetPicker = function() {
+      this.webkitCurrentPlaybackTargetIsWireless = true;
+      this.dispatchEvent(new Event("webkitcurrentplaybacktargetiswirelesschanged"));
+    };
+  });
+  const stopCast = async () => {
+    const revoke = member.waitForResponse(r => r.url().endsWith("/account/cast") && r.request().postDataJSON().stream === null);
+    await button(member,"Stop casting").click();
+    assert.equal((await revoke).status(),200);
+    await member.waitForFunction(() => !document.querySelector(".player-video").paused);
+  };
+  await button(member,"Play on TV").click();
+  await button(member,"Google Cast").click();
+  await member.getByRole("heading",{name:"Playing on Test TV"}).waitFor();
+  const cast = await member.evaluate(() => ({...window.castFixture.media,at:window.castFixture.at}));
+  assert.equal(cast.contentType,"video/webm");
+  assert.equal(new URL(cast.contentId).origin,origin);
+  assert.match(new URL(cast.contentId).pathname,/^\/api\/cast\/[\w-]{43}\/video\.webm$/);
+  assert.ok(cast.at >= beforeSeek+9);
+  await button(member,"Pause").click();
+  await button(member,"Play").waitFor();
+  await remoteKey("MediaFastForward");
+  await member.waitForFunction(at => window.castFixture.at >= at + 9,cast.at);
+  const seconds = Math.floor(cast.at + 10);
+  const expectedTime = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2,"0");
+  await member.locator(".cast-dialog p").filter({hasText:expectedTime+" / "}).waitFor();
+  await stopCast();
+  assert.equal(await member.evaluate(() => window.castFixture.stopped),true);
+  assert.equal((await fetch(cast.contentId)).status,404);
+  await member.waitForFunction(at => document.querySelector("video").currentTime >= at + 9,cast.at);
+  await button(member,"Play on TV").click();
+  await button(member,"AirPlay").click();
+  await member.waitForFunction(() => document.querySelector(".cast-dialog video")?.currentTime > 0);
+  await button(member,"Choose AirPlay device").click();
+  await member.getByRole("heading",{name:"Playing on AirPlay"}).waitFor();
+  await member.waitForFunction(() => !document.querySelector(".cast-dialog video").paused);
+  await stopCast();
+  console.log("TV media keys, Cast and AirPlay with simulated receivers passed");
   await member.keyboard.press("Escape");
   await member.waitForFunction(() => !document.querySelector("video"));
   console.log("Mobile search, episode selection, fallback and resume passed");

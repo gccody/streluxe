@@ -12,6 +12,26 @@ const visible = (el: HTMLElement) => !el.matches(":disabled,[tabindex='-1'],.ski
   !el.closest("[inert],[hidden],[aria-hidden=true],.is-hidden") && !!el.getClientRects().length &&
   getComputedStyle(el).visibility !== "hidden";
 
+// Some TV browsers send only the legacy LG/Samsung remote key code.
+const mediaKeys: Record<number, string> = {
+  415: "MediaPlay", 19: "MediaPause", 10252: "MediaPlayPause", 413: "MediaStop",
+  412: "MediaRewind", 417: "MediaFastForward", 10233: "MediaTrackNext", 10221: "Caption",
+};
+
+export function mediaAction(key: string, code: number, paused: boolean) {
+  switch (!key || key === "Unidentified" ? mediaKeys[code] : key) {
+    case "MediaPlay": return paused ? "toggle" : null;
+    case "MediaPause": return paused ? null : "toggle";
+    case "MediaPlayPause": return "toggle";
+    case "MediaStop": return "exit";
+    case "MediaRewind": return "back";
+    case "MediaFastForward": return "forward";
+    case "MediaTrackNext": return "next";
+    case "Caption": return "languages";
+    default: return undefined;
+  }
+}
+
 function move(scope: HTMLElement, direction: string) {
   const controls = Array.from(scope.querySelectorAll<HTMLElement>(selector)).filter(visible);
   const from = document.activeElement as HTMLElement;
@@ -52,6 +72,20 @@ export function installRemote(back: () => void) {
     const profileMenu = document.getElementById("profile-menu");
     const menu = profileMenu?.getClientRects().length ? profileMenu : null;
     const edit = target.matches("input:not([type=checkbox],[type=range]),textarea");
+    if (player && !edit && (!dialog || dialog.matches(".cast-dialog"))) {
+      const paused = dialog ? dialog.querySelector('[data-do="cast-toggle"]')?.getAttribute("data-paused") === "true"
+        : player.querySelector("video")?.paused ?? true;
+      const action = mediaAction(event.key, event.keyCode, paused);
+      if (action !== undefined) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (!action || (event.repeat && action !== "back" && action !== "forward")) return;
+        player.dispatchEvent(new Event("pointermove", { bubbles: true }));
+        const command = !dialog ? action : action === "exit" ? "stop-cast" : "cast-" + action;
+        (dialog ?? player).querySelector<HTMLElement>(`[data-do="${command}"]:not([hidden])`)?.click();
+        return;
+      }
+    }
     const cancel = ["BrowserBack","GoBack","Back","Escape"].includes(event.key) ||
       (!edit && event.key === "Backspace") || [461,10009].includes(event.keyCode);
     if (cancel) {
@@ -71,6 +105,11 @@ export function installRemote(back: () => void) {
     const scope = dialog ?? menu ?? player?.querySelector<HTMLElement>(".player-panel:not([hidden]),.player-end:not([hidden])")
       ?? player ?? document.querySelector<HTMLElement>("#dialog-root > .dialog-scroll") ?? document.body;
     const ok = ["Enter","Select","OK"].includes(event.key);
+    if (ok && event.repeat) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
     if (ok && player && !dialog && (target === player || !player.classList.contains("is-awake") && scope === player)) {
       event.preventDefault();
       event.stopImmediatePropagation();

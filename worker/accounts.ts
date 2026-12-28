@@ -1,3 +1,4 @@
+import { issueCast } from "./cast";
 import { dashboard, playbackMetric } from "./metrics";
 import type { Env } from "./env";
 import { base64UrlEncode, textToBytes } from "./crypto";
@@ -192,6 +193,7 @@ export async function accountApi(request: Request, env: Env, action: string) {
   // A tab left open across an account switch must never write into the new account.
   if (body.account !== account.id) return error("Account changed. Reload this page.", 409);
   if (action==="family" || action==="profile") return family(request,db,account,action,body);
+  if (action === "cast") return issueCast(db, url.origin, (await sessionHash(request))!, body.stream);
   if (action === "metric") return await playbackMetric(db, body) ? reply({}) : error("Invalid sample.");
   if (action === "logout") {
     await db.prepare("DELETE FROM sessions WHERE token_hash=?").bind(await sessionHash(request)).run();

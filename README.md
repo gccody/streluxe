@@ -280,6 +280,11 @@ docs/stream-sources.md  Full notes on how the configured sources work
 player, for formats phones can't play by themselves, with Picture in Picture. Use [Downloads](mobile/README.md#downloads)
 to save direct files, manage transfers and sync progress after offline viewing.
 
+## Watch on TV
+
+In the web player, choose **Play on TV** for AirPlay or Google Cast. The TV needs network
+access to your site and support for the selected format. See [casting and remote controls](docs/casting.md).
+
 ## Browser tests
 
 `bun run test:e2e` uses Node, Playwright with Chromium, and FFmpeg with libvpx. Provide an existing
@@ -301,11 +306,14 @@ It leaves existing cache entries intact.
 ## API
 
 Catalog, watch and stream routes require the session cookie. Account writes are same-origin JSON
-requests. Only `POST /api/account/login` and `POST /api/account/accept` allow anonymous access.
+requests. Sign-in and invitation redemption accept a key without a session. TV receivers can
+read a single stream using an expiring link issued to a signed-in player.
 Source administration is separate and requires the configured bearer token.
 
 | Endpoint | Description |
 | --- | --- |
+| `POST /api/account/cast` | Send the account and stream IDs to issue a six-hour maximum link, or a null stream to revoke it |
+| `GET /api/cast/:ticket/video.:ext` | Read the selected MP4, WebM or HLS stream and its signed resources |
 | `GET /api/config` | `{ configured, source, region, providers }` |
 | `GET /api/providers` | Built-in stream providers and display names |
 | `GET /api/home` | Hero titles plus catalog rows |
@@ -411,6 +419,10 @@ quality is read from the filename/URL where possible. Each scan is bounded to 35
 source to respect the Workers subrequest limit; very large indexes may need a refresh on demand.
 
 ### D1 schema
+
+- `accounts`, `sessions`, `viewer_data` and `family` store account access, profiles and viewing rules.
+- `playback_metrics` and `playback_samples` aggregate lookup and playback results.
+- `cast_links` stores one hashed receiver token per casting session with its stream and expiry.
 
 - `streams` — one row per playable stream candidate, keyed by `media_key` (`movie:<tmdb>` or
   `tv:<tmdb>:<season>:<episode>`), with quality, format, URL, headers JSON, size/duration/

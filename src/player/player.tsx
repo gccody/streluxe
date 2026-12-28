@@ -1,5 +1,7 @@
 import { episodeKey, parseMarkers, prepareNext, skipPoint } from "./episodes";
-import { markers, setMarkers } from "../core/store";
+import { activeProfile, markers, saveProgress, setMarkers } from "../core/store";
+import { castType, type AirVideo } from "./cast";
+import { CastDialog } from "./CastDialog";
 import { playerShortcuts } from "./shortcuts";
 import { createPlayback } from "./playback";
 import type Hls from "hls.js";
@@ -135,7 +137,11 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
     partial: () => !!response?.partial,
     refresh: (retry) => { if (request) void load(request, true, retry); },
     clearTracks: () => { silent.clear(); },
-    updateOptions: () => { if (panel === "options") renderPanel(); },
+    updateOptions: () => {
+      const current = streams[playback.activeIndex];
+      el("cast").hidden = !window.isSecureContext || !current || !castType(current);
+      if (panel === "options") renderPanel();
+    },
   });
   const { start, stop, begin, say, fail, awaitConnection, setBuffering } = playback;
   const progress = watchProgress(() => ({ ready: playback.ready, media: video(), request, item, detail }));
@@ -288,6 +294,7 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
   // ---------- Playback ----------
 
   async function load(next: PlayRequest, refresh = false, retry?: Continuation): Promise<void> {
+    if (view.cast) paint({ cast: null });
     save();
     playback.reset(!!retry);
     const now = ++sequence;
@@ -430,6 +437,49 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
     } catch {
       // The browser said no; nothing changed.
     }
+  }
+
+  function openCast() {
+    const media = video() as AirVideo | null;
+    const index = playback.activeIndex;
+    const stream = streams[index];
+    const type = stream && castType(stream);
+    if (!type || !media || !playback.ready || !request || view.cast) return;
+    const playing = !media.paused;
+    const now = sequence;
+    const title = item;
+    const { season, episode } = request;
+    const seasons = detail ? releasedSeasons(detail) : [];
+    const profileId = activeProfile().id;
+    let connected = false;
+    media.pause();
+    paint({
+      cast: (
+        <CastDialog
+          stream={stream.id}
+          type={type}
+          at={media.currentTime}
+          duration={Number.isFinite(media.duration) ? media.duration : 0}
+          title={title?.title ?? stream.label}
+          airPlay={!!media.webkitShowPlaybackTargetPicker && !!media.canPlayType(type)}
+          onConnect={() => {
+            connected = true;
+            stop();
+          }}
+          onProgress={(position, duration) => {
+            if (title) saveProgress({ item: title, profileId, season, episode, position, duration, seasons });
+          }}
+          onClose={(at, ended) => {
+            if (now !== sequence) return;
+            paint({ cast: null });
+            if (ended) finish();
+            else if (connected) start(index, { fallback: true, at });
+            else if (playing && playback.ready) begin(media);
+            wake();
+          }}
+        />
+      ),
+    });
   }
 
   // ---------- Languages ----------
@@ -623,6 +673,8 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
 
   function act(action: string): void {
     switch (action) {
+      case "cast":
+        return openCast();
       case "markers": {
         if (!request || !playback.ready) return;
         const key = episodeKey(request);
@@ -667,6 +719,7 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
         return;
       }
       case "replay": {
+        if (!playback.ready) return start(playback.activeIndex, { fallback: true, at: 0 });
         const media = video();
         seekTo(0);
         if (media) begin(media);
