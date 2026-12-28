@@ -21,6 +21,12 @@ downloads about 240 MB of mpv and FFmpeg builds, pinned with checksums in `modul
 
 `bun run check` type-checks the app and tests the playback logic and sign-in address handling.
 
+## Sign in another device
+
+Choose **Sign in with your phone** on a TV or browser. On your phone, open **Settings → Sign in a TV or browser**.
+Scan with the in-app camera or type the ten characters. Check the site, account, device and code before approving.
+Use the same profile on each device to continue watching. Rebuild the native app after adding Expo Camera.
+
 ## Downloads
 
 Choose **Download** on a title, or hold an episode tile to save that episode. This supports

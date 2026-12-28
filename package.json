@@ -25,9 +25,11 @@
     "@types/react-dom": "^19.3.0"
   },
   "dependencies": {
+    "fast-png": "6",
     "hls.js": "^1.7.5",
     "linkedom": "^0.18.15",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "toqr": "0.1.1"
   }
 }

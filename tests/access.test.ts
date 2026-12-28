@@ -9,7 +9,7 @@ import type { WatchStream } from "../shared/types";
 // Exercise the actual SQL and unique constraints with an isolated SQLite database.
 async function database() {
   const db = new Database(":memory:");
-  for (const file of ["0001_init", "0002_accounts", "0003_metrics","0004_playback","0005_family","0006_cast"]) {
+  for (const file of ["0001_init", "0002_accounts", "0003_metrics","0004_playback","0005_family","0006_cast","0007_device_sign_in"]) {
     db.exec(await Bun.file(import.meta.dir + "/../migrations/" + file + ".sql").text());
   }
   const prepare = (sql: string, args: any[] = []) => ({
@@ -245,5 +245,38 @@ test("TV checkpoints share profile revisions, preserve other episodes and honor 
   expect((await (await tv({profile:"kid"})).json() as any).rows).toEqual([]);
   db.run(`UPDATE family SET allowed='["tv:42"]'`);
   expect((await tv({...edit,profile:"kid"})).status).toBe(200);
+  db.close();
+});
+
+test("device codes require approval and private proof, expire, and can only be redeemed once", async () => {
+  const {db, post, cookie} = await signedIn();
+  const start = async () => await (await post("pair-start",{device:"Roku"})).json() as any;
+  const pair = await start();
+  expect(pair.image).toStartWith("iVBOR");
+  expect(pair.code).toMatch(/^[A-HJ-NP-Z2-9]{10}$/);
+  const poll = () => post("pair-poll",{proof:pair.proof});
+  expect(await (await poll()).json()).toEqual({pending:true});
+  expect((await post("pair-approve",{code:pair.code})).status).toBe(401);
+  expect(await (await post("pair-info",{code:pair.code},cookie)).json()).toEqual({device:"Roku"});
+  const approve = (code: string) => post("pair-approve",{code},cookie);
+  expect((await approve(pair.code)).status).toBe(200);
+  expect((await approve(pair.code)).status).toBe(410);
+  expect((await post("pair-poll",{proof:pair.code})).status).toBe(410);
+  const results = await Promise.all([poll(),poll()]);
+  expect(results.map(r=>r.status).sort()).toEqual([200,410]);
+  const granted = results.find(r=>r.ok)!.headers.get("set-cookie")!;
+  expect(granted).toContain("HttpOnly");
+  expect(granted).not.toStartWith(cookie);
+  expect((await post("tv-history",{},granted.split(";")[0])).status).toBe(200);
+  const stale = await start();
+  db.exec("UPDATE device_sign_ins SET expires=0");
+  expect((await approve(stale.code)).status).toBe(410);
+  const revoked = await start();
+  db.exec("INSERT INTO family(account_id,salt,verifier,kids,allowed) VALUES ('me','s','v','kid','[]')");
+  expect((await approve(revoked.code)).status).toBe(403);
+  db.exec("UPDATE sessions SET adult=1");
+  await approve(revoked.code);
+  await post("logout",{},cookie);
+  expect((await post("pair-poll",{proof:revoked.proof})).status).toBe(410);
   db.close();
 });

@@ -6,7 +6,9 @@ paired Apple TV or tvOS simulator. It has no third-party dependencies.
 
 ## Watch
 
-1. Enter the HTTPS address of your Streluxe site and your 43-character sign-in key.
+1. Check your site's HTTPS address and choose **Sign in with your phone**.
+   In the mobile app, open **Settings → Sign in a TV or browser**. Scan or enter
+   the code and confirm within three minutes. You can also use your 43-character key.
    Redeem invitations on the website first. Apple TV stores the session in the device
    keychain. The sign-in key stays out of storage.
 2. Browse **Home** or use **Search**. Select a movie and press **Play**, or select a

@@ -1,3 +1,4 @@
+import { PairScreen } from "./PairScreen";
 import { installRemote } from "./tv";
 import { useState } from "react";
 import { renderInto } from "../components/render";
@@ -15,6 +16,7 @@ window.addEventListener("storage", e => {
 function Access({ failed = false }: { failed?: boolean }) {
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
+  const [pairing, setPairing] = useState(false);
   const [error, setError] = useState("");
   const [secret, setSecret] = useState("");
   async function submit() {
@@ -32,7 +34,7 @@ function Access({ failed = false }: { failed?: boolean }) {
   return <main className="access">
     <div className="access-card">
       <span className="brand">STRELUXE</span>
-      {failed ? <>
+      {pairing ? <PairScreen back={() => setPairing(false)} /> : failed ? <>
         <h1>Can’t connect</h1><p>We couldn’t load your account.</p>
         <button className="btn btn--primary" onClick={() => location.reload()}>Try again</button>
       </> : key ? <>
@@ -50,6 +52,7 @@ function Access({ failed = false }: { failed?: boolean }) {
         </label>}
         {error && <p role="alert">{error}</p>}
         <button className="btn btn--primary" disabled={busy}>{invitation ? "Accept invitation" : "Sign in"}</button>
+        {!invitation && <button type="button" className="btn pair-start" disabled={busy} onClick={() => setPairing(true)}>Sign in with your phone</button>}
         {invitation && <a href="/">Use an existing key</a>}
       </form>}
     </div>

@@ -1,3 +1,4 @@
+import { beginPair, claimPair, reviewPair } from "./pair";
 import { tvHistory } from "./history";
 import { issueCast } from "./cast";
 import { dashboard, playbackMetric } from "./metrics";
@@ -177,7 +178,7 @@ export async function accountApi(request: Request, env: Env, action: string) {
   if (request.headers.get("Origin") !== url.origin || request.headers.get("Content-Type") !== "application/json") {
     return error("Use the same site.", 403);
   }
-  const publicAction = action === "accept" || action === "login";
+  const publicAction = ["accept", "login", "pair-start", "pair-poll"].includes(action);
   const account = publicAction ? null : await currentAccount(request, env);
   if (!publicAction && !account) return denied();
   const max = action === "data" || action === "family" ? 1_000_000 : action === "tv-history" ? 65536 : 2048;
@@ -190,10 +191,28 @@ export async function accountApi(request: Request, env: Env, action: string) {
     if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error();
   } catch { return error("Invalid request."); }
 
+  if (action === "pair-start") return beginPair(db, request, body.device);
+  if (action === "pair-poll") {
+    const approver = await claimPair(db, url.origin, body.proof);
+    if (typeof approver !== "string") return approver;
+    const session = token();
+    const created = await db.prepare(`INSERT INTO sessions(token_hash,account_id,expires)
+      SELECT ?,s.account_id,? FROM sessions s JOIN accounts a ON a.id=s.account_id
+      LEFT JOIN family f ON f.account_id=s.account_id
+      WHERE s.token_hash=? AND s.expires>unixepoch() AND a.key_hash IS NOT NULL
+        AND (f.account_id IS NULL OR s.adult=1) RETURNING account_id`)
+      .bind(await digest(session), now()+lifetime, approver).first();
+    if (!created) return error("Approval expired. Request a new code.", 410);
+    return reply({pending:false}, 200, cookie(request, session));
+  }
   if (!account) return signIn(request, db, action, body.secret);
   // A tab left open across an account switch must never write into the new account.
   if (body.account !== account.id) return error("Account changed. Reload this page.", 409);
   if (action==="family" || action==="profile") return family(request,db,account,action,body);
+  if (action === "pair-info" || action === "pair-approve") {
+    if (account.kids && !account.adult) return error("Parent PIN required.",403);
+    return reviewPair(db, url.origin, body.code, action === "pair-approve" ? (await sessionHash(request))! : null);
+  }
   if (action === "tv-history") return tvHistory(db, account, body);
   if (action === "cast") return issueCast(db, url.origin, (await sessionHash(request))!, body.stream);
   if (action === "metric") return await playbackMetric(db, body) ? reply({}) : error("Invalid sample.");
