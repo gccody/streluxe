@@ -222,11 +222,17 @@ migrations/
 tests/
   *.test.ts     Worker, router, store and catalog tests
   frontend.test.tsx  React rendering and interaction markup tests
+mobile/         App for iOS and Android with its own player (separate dependencies, see its README)
 assets/         App icon as SVG and PNG
 assets/fonts/   Archivo variable font (SIL Open Font License), self-hosted
 wrangler.jsonc  Cloudflare Worker + Static Assets + D1 + SPA fallback config
 docs/stream-sources.md  Full notes on how the configured sources work
 ```
+
+## Mobile app
+
+[`mobile/`](mobile/README.md) holds an Expo app for iOS and Android. It signs in to your site and has its own mpv-based
+player, for formats phones can't play by themselves, with Picture in Picture.
 
 ## Browser tests
 

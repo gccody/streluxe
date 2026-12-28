@@ -6,6 +6,7 @@ import type {
   TitleDetail,
   WatchResponse,
 } from "../../shared/types";
+import { online, request, restart } from "./platform";
 import { titleKey } from "./store";
 
 export class RequestError extends Error {
@@ -19,12 +20,12 @@ export class RequestError extends Error {
 }
 
 export function isAbort(error: unknown): boolean {
-  return error instanceof DOMException && error.name === "AbortError";
+  return error instanceof Error && error.name === "AbortError";
 }
 
 /** What went wrong, for the person looking at the page. */
 export function explain(error: unknown): string {
-  if (!navigator.onLine) return "You’re offline. Check your connection, then try again.";
+  if (!online()) return "You’re offline. Check your connection, then try again.";
   if (error instanceof RequestError) {
     if (error.status === 0) return "Streluxe couldn’t be reached. Check your connection, then try again.";
     if (error.status === 404) return "It may have been removed, or the link is wrong.";
@@ -36,12 +37,12 @@ export function explain(error: unknown): string {
 export async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(url, { signal, headers: { Accept: "application/json" } });
+    res = await request(url, { signal, headers: { Accept: "application/json" } });
   } catch (error) {
     if (isAbort(error)) throw error;
     throw new RequestError(error instanceof Error ? error.message : String(error), 0);
   }
-  if (res.status === 401) location.reload();
+  if (res.status === 401) restart();
   if (!res.ok) {
     let message = `Request failed (${res.status})`;
     try {

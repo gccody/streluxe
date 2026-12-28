@@ -1,4 +1,5 @@
 import { viewer, persist, savedValue } from "./account";
+import { onStorage } from "./platform";
 import type { MediaType, SeasonSummary, TitleSummary, TitleDetail } from "../../shared/types";
 import type { Track } from "../player/tracks";
 
@@ -81,16 +82,14 @@ export function onStoreChange(listener: () => void): void {
   listeners.add(listener);
 }
 
-if (typeof window !== "undefined") {
-  window.addEventListener("storage", (event) => {
-    if (viewer) return;
-    if (event.key === null) memory.clear();
-    else if (event.key.startsWith(PREFIX)) memory.delete(event.key);
-    else return;
-    notify();
-    for (const listener of listeners) listener();
-  });
-}
+onStorage((key) => {
+  if (viewer) return;
+  if (key === null) memory.clear();
+  else if (key.startsWith(PREFIX)) memory.delete(key);
+  else return;
+  notify();
+  for (const listener of listeners) listener();
+});
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);

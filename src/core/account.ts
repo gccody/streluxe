@@ -1,3 +1,5 @@
+import { onReturn, request, restart, signedOut, warnSync } from "./platform";
+
 export interface Account { id: string; name: string }
 export let viewer: Account | null = null;
 
@@ -6,7 +8,7 @@ export class AccountError extends Error {
 }
 
 export async function accountRequest<T>(action: string, data?: Record<string, unknown>): Promise<T> {
-  const result = await fetch("/api/account/" + action, data ? {
+  const result = await request("/api/account/" + action, data ? {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...data, account: viewer?.id }),
@@ -14,7 +16,7 @@ export async function accountRequest<T>(action: string, data?: Record<string, un
   } : {});
   const body = await result.json();
   if (!result.ok) {
-    if (result.status === 401 && viewer) location.reload();
+    if (result.status === 401 && viewer) restart();
     throw new AccountError(body.error, result.status);
   }
   return body;
@@ -31,7 +33,7 @@ export async function connect(account: Account, changed: (fields: string[]) => v
   viewer = account;
   async function refresh() {
     const data = await accountRequest<{ id: string; rows: Row[] }>("data");
-    if (data.id !== account.id) return location.reload();
+    if (data.id !== account.id) return restart();
     const updated: string[] = [];
     for (const row of data.rows) {
       if (pending.has(row.field) || (rows.get(row.field)?.revision ?? 0) >= row.revision) continue;
@@ -41,18 +43,11 @@ export async function connect(account: Account, changed: (fields: string[]) => v
     if (updated.length) changed(updated);
   }
   await refresh();
-  document.addEventListener("visibilitychange", () => {
-    if (!document.hidden) void refresh().catch(() => syncError());
-  });
-  window.addEventListener("pageshow", event => {
-    if (event.persisted) location.reload();
-  });
+  onReturn(() => void refresh().catch(() => syncError()));
 }
 
 function syncError(error?: unknown) {
-  const banner = document.getElementById("sync-warning")!;
-  banner.hidden = false;
-  banner.textContent = error instanceof AccountError ? error.message : "Sync failed. Check your connection and reload.";
+  warnSync(error instanceof AccountError ? error.message : "Sync failed. Check your connection and reload.");
 }
 
 // Serialize changes to each field independently. Never overwrite a newer copy from another device.
@@ -77,7 +72,7 @@ export async function signOut() {
   try {
     await accountRequest("logout", {});
     sessionChanged();
-    location.replace("/");
+    signedOut();
   } catch { syncError(new AccountError("Couldn’t sign out. Try again.", 0)); }
 }
 
