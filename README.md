@@ -295,6 +295,10 @@ Sign out in Settings before leaving a shared TV.
 It supports browsing, search, episode selection and AVKit playback for HLS and MP4.
 It uses child access when family controls are enabled and does not sync progress yet.
 
+**Roku** has a [native SceneGraph channel](tv/roku/README.md). Run
+`tv/roku/tools/package.sh` to build a sideloadable ZIP. Sign in with a Streluxe key,
+browse Home or press ✱ to search, then select a movie or an episode to play.
+
 ## Browser tests
 
 `bun run test:e2e` uses Node, Playwright with Chromium, and FFmpeg with libvpx. Provide an existing
