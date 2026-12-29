@@ -54,6 +54,19 @@ describe("quality detection and ordering", () => {
     expect(qualityLabel(info.quality)).toBe("4K");
   });
 
+  test("widescreen 4K keeps its actual dimensions and outranks taller QHD", () => {
+    const master = `#EXTM3U
+#EXT-X-STREAM-INF:BANDWIDTH=8000000,RESOLUTION=2560x1800
+qhd.m3u8
+#EXT-X-STREAM-INF:BANDWIDTH=6000000,RESOLUTION=3840x1600
+scope.m3u8`;
+    const url = "https://example.com/master.m3u8";
+    expect(parsePlaylistInfo(master, url, "", 1440)).toMatchObject({
+      quality: 2160, width: 3840, height: 1600, bandwidth: 6000000,
+    });
+    expect(parsePlaylistInfo(master.replace("3840", "2560"), url, "", 2160).quality).toBe(1800);
+  });
+
   test("quality numbers and labels", () => {
     expect(parseQualityNumber("4K CINEJOY [FSLv2]")).toBe(2160);
     expect(parseQualityNumber("1080p")).toBe(1080);

@@ -1,4 +1,5 @@
 import type Hls from "hls.js";
+import { qualityHeight } from "../../shared/quality";
 import type { WatchResponse, WatchStream } from "../../shared/types";
 import { Icon } from "../components/Title";
 import { plural } from "../components/ui";
@@ -71,7 +72,8 @@ export function panelContent({ panel, hls, subtitles, response, streams, activeI
     const options = levels
       .map((level, index) => ({
         index,
-        label: level.height ? `${level.height}p` : `${Math.round(level.bitrate / 1000)} kbps`,
+        label: qualityHeight(level.width, level.height) >= 2160 ? "4K" :
+          level.height ? `${level.height}p` : `${Math.round(level.bitrate / 1000)} kbps`,
       }))
       .reverse();
     return (

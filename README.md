@@ -58,14 +58,15 @@ Automatic playback favors compatible streams. Enable **Prefer highest quality** 
   automatically falls back down the quality-sorted list.
 - **Quality detection** — HLS master playlists are inspected for their highest resolution and
   filename/label quality is parsed; streams are sorted 4K → 1440p → 1080p → 720p → SD, with 4K
-  badges highlighted in the player and source list.
+  badges highlighted in the player and source list. Widescreen 4K renditions such as
+  3840×1600 retain their actual dimensions and count as 4K.
 - **All source types**:
   - 9 built-in embed providers: `cno`, `mapple`, `punkflix`, `vidrock`, `vidrift`, `braflix`,
     `cinemaos`, `vixsrc`, `vidsrcbuzz`
   - 5 third-party add-on/direct providers documented under [additional third-party sources](docs/stream-sources.md#additional-third-party-sources):
-    `masoko` (WebStreamr Masoko: AllMovieLand, FilmiZip/AbStream, RapidVid Turkish, Vidara/Vidsonic German),
-    `fenixflix` (Portuguese dubbed/subtitled movies and episodes), `kydra` (Kratos MP4, Poseidon/Atena HLS),
-    `plavio` (MultiMovies, CineJoy · Nebula, MoviesBazar) and `cinejoy` (Solara direct by IMDb ID)
+    `masoko` (WebStreamr Masoko: AllMovieLand, FilmiZip/AbStream, RapidVid with optional English audio, Vidara/Vidsonic German),
+    `fenixflix` (Portuguese dubbed/subtitled movies and episodes, including Atlas 4K movies), `kydra` (Kratos MP4, Poseidon/Atena HLS),
+    `plavio` (MultiMovies, CineJoy · Nebula, MoviesBazar, FrameXTV 4K movies and 4KHDHub HEVC episodes) and `cinejoy` (Solara direct by IMDb ID)
   - 3 indexed film providers, `commons`, `archive` and `blender`, queried only for matching TMDB movie IDs
   - 3 optional [browser providers](docs/stream-sources.md#optional-browser-providers) available with a separate Chromium resolver, `vidcore`, `vidnest` and `viduki`
   - Site backends: Ployan (`fmoviess`, `soap2dayhd`, `123moviesfree`, `yesmovies`) and `goojara`

@@ -11,18 +11,40 @@ export type Addon = keyof typeof ADDON_NAMES;
 
 const languages = encodeURIComponent(JSON.stringify({ multi: "on", en: "on", de: "on", tr: "on" }));
 // Limit upstream fan-out. The unconfigured Plavio lookup often exceeds the Worker budget.
-const plavioSources = encodeURIComponent(JSON.stringify({
+const plavioSources = {
   source_MoviesBazar: "on", source_MultiMovies: "on", source_Cinejoy: "on",
-}));
+};
+const plavio = "https://hd.plavio.site/";
+const plavioMovies = plavio + encodeURIComponent(JSON.stringify({ ...plavioSources, source_FrameXTV: "on" }));
 const endpoints: Record<Addon, string> = {
   masoko: "https://mc.masoko.net/" + languages,
   fenixflix: "https://fenixflix.fenixhub.online",
   kydra: "https://kydra-addon.vercel.app",
-  plavio: "https://hd.plavio.site/" + plavioSources,
+  plavio: plavio + encodeURIComponent(JSON.stringify({ ...plavioSources, source_4KHDHub: "on" })),
 };
+
+// Only these episode relays returned seekable MKVs. Other workers.dev
+// tenants are unrelated, even if their paths look like a HubCloud link.
+const hubRelays = new Set([
+  "delicate-grass-b270.terapiyo239.workers.dev",
+  "lingering-shadow-83ae.naceral3284500.workers.dev",
+  "spring-flower-340b.bajosa9590.workers.dev",
+  "workers.telegramcdn.workers.dev",
+]);
+
+export function matchesEpisode(filename: string, ep: Episode): boolean {
+  const match = filename.match(/\bS(\d+)E(\d+)\b/i);
+  return !!match && Number(match[1]) === ep.season && Number(match[2]) === ep.episode;
+}
+
+function hubEpisode(url: string, ep: Episode): boolean {
+  const relay = url.match(/^https:\/\/([\w.-]+)\/[a-f0-9]{96}::[a-f0-9]{32}\/\d{10}\/((?:[\w.()+\[\]-]|%20)+\.mkv)$/);
+  return !!relay && hubRelays.has(relay[1]) && matchesEpisode(decodeURIComponent(relay[2]), ep);
+}
 
 interface Offer {
   url: string;
+  name?: string;
   title?: string;
   behaviorHints?: { bingeGroup?: string; filename?: string };
 }
@@ -30,17 +52,18 @@ interface Offer {
 // These add-ons can include external links, subscription prompts and arbitrary
 // request headers. Only use known media routes and locally defined headers.
 export async function resolveAddon(source: Addon, tmdb: number, ep: Episode | null): Promise<Candidate[]> {
+  const endpoint = source === "plavio" && !ep ? plavioMovies : endpoints[source];
   const path = ep ? `series/tmdb:${tmdb}:${ep.season}:${ep.episode}` : `movie/tmdb:${tmdb}`;
   const data = await getJson<{ streams?: Offer[] }>(
-    `${endpoints[source]}/stream/${path}.json`, {}, { retries: 1, timeoutMs: source === "plavio" ? 6_000 : 10_000 },
+    `${endpoint}/stream/${path}.json`, {}, { retries: 1, timeoutMs: 10_000 },
   );
   if (!Array.isArray(data?.streams)) return [];
   const offers = data.streams.filter(item => typeof item?.url === "string" && item.url.startsWith("https://"));
   const base = { source, provider: ADDON_NAMES[source] };
   const candidates: Candidate[] = [];
-  function add(url: string, label: string, headers: HeaderMap = {}, hintQuality?: number, mp4 = false) {
+  function add(url: string, label: string, headers: HeaderMap = {}, hintQuality?: number, formatHint: Candidate["formatHint"] = "hls") {
     if (candidates.some(c => c.url === url || c.label === label)) return;
-    candidates.push({ ...base, label, url, headers, formatHint: mp4 ? "mp4" : "hls", hintQuality });
+    candidates.push({ ...base, label, url, headers, formatHint, hintQuality });
   }
 
   if (source === "masoko") {
@@ -55,11 +78,13 @@ export async function resolveAddon(source: Addon, tmdb: number, ep: Episode | nu
         /^https:\/\/r\.masoko\.net\/hls\/[\w-]+\/[\w-]+\/playlist\.m3u8$/.test(item.url));
       if (relay) add(relay.url, label);
     }
-    for (const { url, behaviorHints } of offers) {
+    for (const { url, name, behaviorHints } of offers) {
       const group = behaviorHints?.bingeGroup;
       if (group === "webstreamr-fullhdfilmizlesene-rapidvid-tr" &&
-          /^https:\/\/s\d+\.(?:cdnimg1399|cdnimgs9377)\.shop\/m\w\/[\w-]+$/.test(url)) {
-        add(url, "RapidVid · Turkish", { Referer: "https://rapidvid.org/" });
+          /^https:\/\/s\d+\.(?:cdnimg1399|cdnimg5891|cdnimg7021|cdnimgs5403|cdnimgs9087|cdnimgs9377)\.shop\/m\w\/[\w-]+$/.test(url)) {
+        // Masoko can call cropped UHD "1440p". Prioritize these for probing.
+        const hint = quality(name);
+        add(url, "RapidVid · Turkish", { Referer: "https://rapidvid.org/" }, hint && hint >= 1440 ? hint : undefined);
       } else if ((group === "webstreamr-kinoking-vidsonic-de" || group === "webstreamr-filmpalast-vidsonic-de") &&
           /^https:\/\/fr-cdn-0-vs\.zfs-bucket\.online\/secure\/\d+\/[\w-]+\/master\.m3u8\?\S+$/.test(url)) {
         add(url, "Vidsonic · German", { Origin: "https://vidsonic.net" });
@@ -73,7 +98,7 @@ export async function resolveAddon(source: Addon, tmdb: number, ep: Episode | nu
       ? `https://pub-1a58381da26d4f2c8f093296c23c8d8e.r2.dev/series/${tmdb}/t${ep.season}/e${ep.episode}.mp4`
       : `https://pub-85b144efe7c44f82b73f697fc8af4937.r2.dev/filmes/${tmdb}.mp4`;
     for (const { url, title } of offers) {
-      if (url === mp4) add(url, "Kratos · Portuguese", {}, quality(title), true);
+      if (url === mp4) add(url, "Kratos · Portuguese", {}, quality(title), "mp4");
       if (/^https:\/\/res\.good-videos\.net\/\d+\/\d+\/pt\/\d+\/\d+\/hls\/index\.m3u8$/.test(url)) {
         add(url, "Poseidon · Portuguese", {}, quality(title));
       }
@@ -82,7 +107,23 @@ export async function resolveAddon(source: Addon, tmdb: number, ep: Episode | nu
       }
     }
   } else if (source === "plavio") {
-    for (const { url, title } of offers) {
+    for (const { url, title, name } of offers) {
+      if (ep && typeof name === "string" && name.endsWith(" 4KHDHub 2160p") &&
+          typeof title === "string" && /\bEnglish\b/i.test(title) && hubEpisode(url, ep)) {
+        add(url, "4KHDHub", {}, 2160, "mkv");
+        continue;
+      }
+      if (!ep && url.startsWith("https://api.framextv.app/api/proxy?")) {
+        const params = new URL(url).searchParams;
+        const target = params.get("url") ?? "";
+        // Bind the nested relay target to this movie. Never forward arbitrary
+        // proxy parameters or headers supplied by the add-on.
+        const match = target.match(/^https:\/\/api\.rousav\.tech\/p\/[\w-]+\/d\/\d{2}\/movies\/\d{2}\/(\d+)\/v\/4k\/master\.m3u8$/);
+        if (match?.[1] !== String(tmdb)) continue;
+        const query = new URLSearchParams({ origin: "https://bingr.st", referer: "https://bingr.st/", url: target });
+        add("https://api.framextv.app/api/proxy?" + query, "FrameXTV", {}, 2160);
+        continue;
+      }
       if (/^https:\/\/img1\.(?:hscow|fcxmb)\.com\/hls(?:_mps)?\/[a-f0-9]+\/\d+\/index_\d+\.m3u8(?:\?\S+)?$/.test(url)) {
         const language = typeof title === "string" && title.match(/ · (English|Hindi|Telugu|Tamil|Kannada|OST)$/)?.[1];
         if (language) add(url, "MultiMovies · " + language, {
@@ -98,24 +139,28 @@ export async function resolveAddon(source: Addon, tmdb: number, ep: Episode | nu
       }
     }
   } else {
-    return resolveFenix(offers);
+    return resolveFenix(offers, !ep);
   }
   return candidates;
 }
 
 function quality(text?: string): number | undefined {
-  const height = typeof text === "string" && text.match(/\b(480|720|1080|2160)p\b/i);
+  const height = typeof text === "string" && text.match(/\b(480|720|1080|1440|2160)p\b/i);
   return height ? Number(height[1]) : undefined;
 }
 
-async function resolveFenix(offers: Offer[]): Promise<Candidate[]> {
+export const ATLAS_HOST = "cdn.giripocapia.lat";
+
+async function resolveFenix(offers: Offer[], movie: boolean): Promise<Candidate[]> {
   // Badger and Zeus returned the same files. Pick one copy per language.
   const selected = new Map<string, Offer>();
   for (const item of offers) {
     if (!/^https:\/\/stream\.fenixhub\.online\/ff\/r\/[\w-]+(?:\/m)?\?vid=(?:tmdb:|tt)\d+$/.test(item.url)) continue;
     const group = item.behaviorHints?.bingeGroup;
     if (typeof group !== "string" || typeof item.title !== "string") continue;
-    if (group === "fenixflix-hollymovies-dub") selected.set("Hollymovies · Portuguese", item);
+    if (movie && group === "fenixflix-atlas" && item.behaviorHints?.filename === "2160p" && item.title.includes("Dublado")) {
+      selected.set("Atlas HEVC · Portuguese", item);
+    } else if (group === "fenixflix-hollymovies-dub") selected.set("Hollymovies · Portuguese", item);
     else if (/^fenixflix-fenixhub-dub-(?:hd|720p|1080p)$/.test(group)) selected.set("FenixHub · Portuguese", item);
     else if (group === "fenixflix-zeus" || group === "fenixflix-badger") {
       const key = item.title.includes("Legendado") ? "Subtitled" : "Portuguese";
@@ -128,7 +173,14 @@ async function resolveFenix(offers: Offer[]): Promise<Candidate[]> {
     await res.body?.cancel();
     const url = new URL(res.headers.get("location") ?? "");
     const hls = label.startsWith("Hollymovies");
-    const host = hls ? "embedplayer2.xyz" : label.startsWith("FenixHub")
+    const atlas = item.behaviorHints?.bingeGroup === "fenixflix-atlas";
+    if (atlas) {
+      // The relay advertises HTTP, but the same file supports HTTPS.
+      if (url.protocol === "http:") url.protocol = "https:";
+      if (!/^\/movie\/play\/[a-f0-9-]{36}\/\d+\.mp4$/.test(url.pathname) || url.search || url.hash)
+        throw new Error("Unexpected Atlas path");
+    }
+    const host = atlas ? ATLAS_HOST : hls ? "embedplayer2.xyz" : label.startsWith("FenixHub")
       ? "passing-melinda-onomed1-d0cbec40.koyeb.app" : "shy-rain-0798.i3c2953iaijq.workers.dev";
     if (res.status !== 302 || url.origin !== "https://" + host || url.username || url.password ||
         (hls && !url.pathname.endsWith("/master.m3u8"))) throw new Error("Unexpected FenixFlix redirect");

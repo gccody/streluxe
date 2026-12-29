@@ -29,17 +29,26 @@ export async function resolveFilm(source: FilmProvider, id: number, provider: st
   if (!filmAvailable(source, id)) return [];
   const base = { source, provider, headers };
   if (source === "blender") {
+    // The Sunflower re-render is distributed separately from PeerTube.
+    const extras: Candidate[] = id === 10378 ? [{
+      ...base, label: "Sunflower · 30 fps", formatHint: "mp4", hintQuality: 2160,
+      url: "https://distribution.bbb3d.renderfarming.net/video/mp4/bbb_sunflower_2160p_30fps_normal.mp4",
+    }] : [];
     const video = await getJson<{
       channel: { name: string };
       files: { fileUrl: string; height: number; hasVideo: boolean }[];
-    }>(`https://video.blender.org/api/v1/videos/${blender[id]}`, headers, options);
-    if (video.channel?.name !== "blender_open_movies" || !Array.isArray(video.files)) return [];
+    }>(`https://video.blender.org/api/v1/videos/${blender[id]}`, headers, options).catch(error => {
+      if (!extras.length) throw error;
+      return null;
+    });
+    if (video?.channel?.name !== "blender_open_movies" || !Array.isArray(video.files)) return extras;
     const best = video.files.filter(file => file?.hasVideo && file.height > 0 &&
       /^https:\/\/video\.blender\.org\/object-storage\/web_videos\/[\w-]+\.mp4$/.test(file.fileUrl)
     ).sort((a, b) => b.height - a.height)[0];
-    return best ? [{
+    if (best) extras.push({
       ...base, label: "Blender Studio", url: best.fileUrl, formatHint: "mp4", hintQuality: best.height,
-    }] : [];
+    });
+    return extras;
   }
 
   const film = films[id]!;

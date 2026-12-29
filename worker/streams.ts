@@ -5,6 +5,9 @@ import type {
   WatchResponse,
   WatchStream,
 } from "../shared/types";
+import { qualityHeight } from "../shared/quality";
+import { ATLAS_HOST, matchesEpisode } from "./addons";
+import { englishUhdTracks } from "./matroska";
 import {
   base64UrlDecode,
   base64UrlEncode,
@@ -19,6 +22,7 @@ import { absoluteUrl, fetchWithTimeout, type HeaderMap } from "./http";
 import { resolveListCandidates } from "./lists";
 import {
   enabledProviders,
+  englishRemux,
   formatFromUrl,
   providersForTitle,
   parseQualityNumber,
@@ -95,9 +99,11 @@ export function parsePlaylistInfo(
   width: number | null;
   bandwidth: number | null;
   duration: number | null;
+  englishAudio: boolean;
 } {
   const lines = text.split(/\r?\n/).map((line) => line.trim());
-  const variants: { height: number; width: number; bandwidth: number }[] = [];
+  const variants: { height: number; width: number; quality: number; bandwidth: number; audio?: string }[] = [];
+  const englishGroups = new Set<string>();
   let duration = 0;
   let hasMediaSegments = false;
   for (let i = 0; i < lines.length; i++) {
@@ -106,34 +112,35 @@ export function parsePlaylistInfo(
       const attrs = line.slice("#EXT-X-STREAM-INF:".length);
       const resolution = attrs.match(/RESOLUTION=(\d+)x(\d+)/i);
       const bandwidth = attrs.match(/BANDWIDTH=(\d+)/i);
-      const labelHeight = parseQualityNumber(attrs);
+      const width = Number(resolution?.[1] ?? 0);
+      const height = Number(resolution?.[2] ?? 0) || parseQualityNumber(attrs);
       variants.push({
-        width: Number(resolution?.[1] ?? 0),
-        height: Number(resolution?.[2] ?? 0) || labelHeight,
+        width, height, quality: qualityHeight(width, height),
         bandwidth: Number(bandwidth?.[1] ?? 0),
+        audio: attrs.match(/(?:^|,)AUDIO="([^"]+)"/)?.[1],
       });
+    } else if (line.startsWith("#EXT-X-MEDIA:") && /[:,]TYPE=AUDIO(?:,|$)/.test(line) &&
+        /[:,]LANGUAGE="(?:eng|en(?:-[\w-]+)?)"/i.test(line)) {
+      const group = line.match(/[:,]GROUP-ID="([^"]+)"/)?.[1];
+      if (group) englishGroups.add(group);
     } else if (line.startsWith("#EXTINF:")) {
       hasMediaSegments = true;
       const value = Number.parseFloat(line.slice("#EXTINF:".length));
       if (Number.isFinite(value)) duration += value;
     }
   }
-  variants.sort((a, b) => b.height - a.height || b.bandwidth - a.bandwidth);
+  variants.sort((a, b) => b.quality - a.quality || b.height - a.height || b.bandwidth - a.bandwidth);
   const best = variants[0];
-  const urlHeight = qualityFromUrl(url);
-  const labelHeight = parseQualityNumber(label);
-  const quality = Math.max(
-    best?.height ?? 0,
-    hintQuality || 0,
-    urlHeight,
-    labelHeight,
-  );
+  // Prefer actual rendition dimensions over the add-on's advertised quality.
+  const quality = best?.width ? best.quality :
+    Math.max(best?.quality ?? 0, hintQuality, qualityFromUrl(url), parseQualityNumber(label));
   return {
     quality,
     height: best?.height || null,
     width: best?.width || null,
     bandwidth: best?.bandwidth || null,
     duration: hasMediaSegments && duration > 0 ? duration : null,
+    englishAudio: best ? !!best.audio && englishGroups.has(best.audio) : englishGroups.size > 0,
   };
 }
 
@@ -145,6 +152,7 @@ function isPreview(duration: number | null, runtimeMinutes: number | null): bool
 export async function probeCandidate(
   candidate: Candidate,
   runtimeMinutes?: number | null,
+  ep?: Episode | null,
 ): Promise<ProbedStream> {
   const formatHint = guessFormat(candidate);
   if (formatHint === "hls") {
@@ -183,8 +191,14 @@ export async function probeCandidate(
     if (isPreview(info.duration, runtimeMinutes ?? null)) {
       throw new Error(`only ${Math.round((info.duration ?? 0) / 60)} min long (a preview?)`);
     }
+    let label = candidate.label;
+    if (info.englishAudio) {
+      if (candidate.source === "masoko" && label === "RapidVid · Turkish") label += " / English";
+      if (candidate.source === "punkflix") label = "HLS · English";
+    }
     return {
       ...candidate,
+      label,
       url: finalUrl,
       quality: info.quality,
       qualityLabel:
@@ -203,8 +217,13 @@ export async function probeCandidate(
   // Some add-on mirrors omit Content-Type or serve HTML and JSON errors at
   // video URLs. Require a seekable MP4 with an actual file type box.
   const verifyMp4 = formatHint === "mp4" && (candidate.source === "kydra" || candidate.source === "fenixflix");
+  const atlas = candidate.source === "fenixflix" && new URL(candidate.url).hostname === ATLAS_HOST;
+  const verifyMkv = (candidate.source === "plavio" && formatHint === "mkv") || (ep && englishRemux(candidate));
+  const rangeEnd = verifyMkv ? 16383 : atlas ? 1023 : verifyMp4 ? 11 : 0;
+  let width = null, height = null;
   const res = await fetchWithTimeout(candidate.url, {
-    headers: { ...candidate.headers, Range: verifyMp4 ? "bytes=0-11" : "bytes=0-0" },
+    headers: { ...candidate.headers, Range: `bytes=0-${rangeEnd}` },
+    redirect: atlas || verifyMkv ? "error" : "follow",
     timeoutMs: 8_000,
   });
   if (!res.ok) {
@@ -216,13 +235,39 @@ export async function probeCandidate(
     await res.body?.cancel();
     throw new Error("returned an HTML page");
   }
-  if (verifyMp4) {
-    if (res.status !== 206 || !/^bytes 0-11\/\d+$/.test(res.headers.get("content-range") ?? "")) {
+  if (verifyMkv) {
+    const filename = res.headers.get("content-disposition")?.replaceAll("%20", " ");
+    const range = res.headers.get("content-range")?.match(/^bytes 0-(\d+)\/(\d+)$/);
+    if (!ep || !filename || !matchesEpisode(filename, ep) || res.status !== 206 ||
+        Number(range?.[1]) !== rangeEnd || Number(range?.[2]) <= rangeEnd + 1 ||
+        Number(res.headers.get("content-length")) !== rangeEnd + 1 ||
+        !/^video\/(?:x-)?matroska\b/i.test(contentType)) {
+      await res.body?.cancel();
+      throw new Error("Missing seekable MKV for the requested episode");
+    }
+    ({ width, height } = englishUhdTracks(await res.arrayBuffer()));
+  } else if (verifyMp4) {
+    const range = res.headers.get("content-range")?.match(/^bytes 0-(\d+)\/\d+$/);
+    if (res.status !== 206 || Number(range?.[1]) !== rangeEnd) {
       await res.body?.cancel();
       throw new Error("MP4 range unavailable");
     }
     const prefix = await res.arrayBuffer();
     if (new TextDecoder().decode(prefix.slice(4, 8)) !== "ftyp") throw new Error("not an MP4");
+    if (atlas) {
+      // Atlas fast-start MP4s put the video's sample description first.
+      // Some "2160p" offers are cropped below UHD width as well.
+      const view = new DataView(prefix);
+      const boxes = new TextDecoder("latin1").decode(prefix);
+      const stsd = boxes.indexOf("stsd");
+      if (stsd < 0 || stsd + 48 > view.byteLength ||
+          !["hvc1", "hev1"].includes(boxes.slice(stsd + 16, stsd + 20))) {
+        throw new Error("Missing Atlas HEVC sample description");
+      }
+      width = view.getUint16(stsd + 44);
+      height = view.getUint16(stsd + 46);
+      if (!width || !height) throw new Error("Invalid Atlas dimensions");
+    }
   }
   // Some providers hide an HLS playlist behind an extension-less URL (for
   // example Braflix's /v/<id>/stream), detected only by its content type.
@@ -256,7 +301,7 @@ export async function probeCandidate(
   const size = rangeMatch ? Number(rangeMatch[1]) : contentLength > 0 ? contentLength : null;
   const finalUrl = res.url || candidate.url;
   if (!res.bodyUsed) await res.body?.cancel();
-  const quality = Math.max(
+  const quality = width && height ? qualityHeight(width, height) : Math.max(
     candidate.hintQuality ?? 0,
     parseQualityNumber(candidate.label),
     qualityFromUrl(finalUrl),
@@ -270,6 +315,7 @@ export async function probeCandidate(
   }
   return {
     ...candidate,
+    label: verifyMkv ? candidate.label + " HEVC · English audio available" : candidate.label,
     url: finalUrl,
     format,
     quality,
@@ -277,8 +323,8 @@ export async function probeCandidate(
     size: Number.isFinite(size ?? NaN) ? size : null,
     duration: null,
     bandwidth: null,
-    width: null,
-    height: null,
+    width,
+    height,
   };
 }
 
@@ -454,11 +500,12 @@ function selectProbeCandidates(candidates: Candidate[], limit: number): Candidat
 async function probeCandidates(
   candidates: Candidate[],
   runtime: number | null,
+  ep: Episode | null,
   prior?: Map<string, Promise<ProbedStream>>,
 ): Promise<{ probed: ProbedStream[]; errors: SourceError[] }> {
   const selected = selectProbeCandidates(candidates, MAX_PROBE_CANDIDATES);
   const settled = await mapLimit(selected, 12, (candidate) =>
-    prior?.get(candidate.url) ?? probeCandidate(candidate, runtime),
+    prior?.get(candidate.url) ?? probeCandidate(candidate, runtime, ep),
   );
   const probed: ProbedStream[] = [];
   const errors: SourceError[] = [];
@@ -851,6 +898,7 @@ export async function handleProbePayload(
   const { probed, errors: probeErrors } = await probeCandidates(
     payload.candidates,
     payload.runtime,
+    payload.ep,
   );
   const media: MediaRef = {
     key: payload.key,
@@ -1019,6 +1067,7 @@ async function resolveInBackground(
   const { probed, errors: probeErrors } = await probeCandidates(
     localCandidates,
     params.runtime,
+    params.ep,
   );
   await finalizeResolution(
     env,
@@ -1259,6 +1308,7 @@ export async function resolveWatch(
         const { probed, errors: probeErrors } = await probeCandidates(
           localCandidates,
           runtime,
+          params.ep,
           probes,
         );
         result = await finalizeResolution(
@@ -1471,7 +1521,7 @@ export async function handleStreamProxy(
     upstream = await fetchWithTimeout(upstreamUrl, {
       headers,
       method,
-      redirect: "follow",
+      redirect: row.source === "plavio" && row.format === "mkv" ? "error" : "follow",
       timeoutMs: 25_000,
     });
   } catch (error) {

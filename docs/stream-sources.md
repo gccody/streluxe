@@ -696,6 +696,47 @@ Checked locally on 2026-12-26. These providers run in the Worker by default, wit
 no separate browser service or API key. The provider count includes Masoko once
 because a single lookup returns multiple hosts.
 
+### 4K with English audio
+
+Local playback checks on December 29, 2026 used the Worker proxy, FFmpeg
+and Chromium. In **Speed and source**, choose **Punkflix → HLS · English**
+and select **4K** if the player starts at a lower resolution. English can
+be selected in the audio menu when the stream has multiple languages.
+
+- **Punkflix** provides both an HLS master and, on some titles, a direct
+  remux. The Worker probes HLS first and uses the provider's resolution
+  and audio metadata to prioritize English UHD offers. The HLS English
+  label requires a matching audio group on the highest rendition. English
+  subtitles alone do not qualify. A remux can have a different default
+  language, even if it includes an English track.
+- **PlavioHD → FrameXTV** carries audio in the video segments. Its master
+  lists subtitle languages, so Streluxe leaves the audio language unlabeled.
+  The add-on returned 4K links intermittently. Playback checks used saved
+  lookup responses and fetched the actual playlists and media live.
+- **Mapple** already provided English 4K for Stranger Things (66732) and
+  Wednesday (119051), both S01E01. For TV in a browser, try Mapple first
+  and choose **4K** in **Speed and source**. Language varies by episode.
+  The master does not identify the audio in the video segments.
+
+| Source | Playback checks |
+| --- | --- |
+| Punkflix | Chromium played Interstellar, Dune Part Two, Inception, Avengers Endgame and The Batman at 3840 pixels wide with English selected. FFmpeg also decoded the UHD video and English audio on Fight Club and Avengers Infinity War. |
+| FrameXTV | Chromium played Avengers Endgame, Avengers Infinity War, Avatar The Way of Water, Dune Part Two and The Batman at 3840 pixels wide. Short audio samples matched the English Punkflix tracks closely for the first four films. The Batman's audio comparison was inconclusive. |
+| Mapple | Chromium played Loki, Severance and The Queen's Gambit (all S01E01), Wednesday S01E02 and Stranger Things S02E01, S03E01 and S04E02 at 3840×2160. FFmpeg decoded AAC tagged `eng` in samples around two minutes into each episode. Arcane S01E01 and S01E02 had Italian audio tags. |
+| PlavioHD → 4KHDHub | A fresh Stranger Things S05E01 lookup supported seeking. FFmpeg decoded 3840×2160 HEVC and English E-AC-3 through the Worker. A later lookup hit a host quota. |
+| CinemaOS | FFmpeg decoded The Last of Us S01E01 at 3840×2160 with English TrueHD and AC-3 through the Worker using a previously returned link. A fresh lookup timed out. |
+
+For MKV-capable players, PlavioHD offers 4KHDHub episodes and CinemaOS
+prioritizes UHD remuxes whose filenames mention English. For these offers
+the Worker checks the episode number in the response filename, byte-range
+support and the first 16 KiB of Matroska metadata. The **HEVC · English
+audio available** label requires UHD video and an explicitly tagged English
+audio track. Select English in **Audio and subtitles** if another language
+plays first. Host quotas can interrupt playback after a successful probe.
+
+These checks cover startup and short samples. They do not establish
+full-length playback, mastering quality or ongoing availability.
+
 ### WebStreamr Masoko
 
 The [add-on manifest](https://mc.masoko.net/manifest.json) accepts TMDB IDs.
@@ -706,8 +747,9 @@ one request to `mc.masoko.net/{config}/stream/...` per uncached lookup.
 - Episodes use `/stream/series/tmdb:{id}:{season}:{episode}.json`.
 - Match `behaviorHints.bingeGroup` and take at most one HLS playlist from
   FilmiZip via AbStream and one per AllMovieLand language (English, Hindi,
-  Tamil and Telugu). Also accept the observed RapidVid Turkish path on
-  `s\d+.cdnimgs9377.shop` / `s\d+.cdnimg1399.shop`, the Vidara German path on
+  Tamil and Telugu). RapidVid uses a short list of observed CDN domains in
+  `worker/addons.ts`, including `cdnimg5891.shop` for Avatar. The Worker also
+  accepts the Vidara German path on
   `s\d+-s\d+.97bf1.com` and the Vidsonic German path on
   `fr-cdn-0-vs.zfs-bucket.online`.
   The language labels come from the add-on. They were not independently
@@ -731,16 +773,21 @@ one request to `mc.masoko.net/{config}/stream/...` per uncached lookup.
 | The Matrix (603) | RapidVid Turkish passed at 8,181 seconds, decoded 3840×1600 despite the add-on's 1600 label. Vidsonic German returned 8,878 seconds for a 136-minute film, so the runtime check rejects it. |
 | Big Buck Bunny, Sintel, The General, Night of the Living Dead | No eligible Masoko streams in the Worker run. |
 
-The player ranks HLS by advertised resolution. Source names and labels identify
-different offers even when the reported resolutions are identical.
+On December 29, 2026, RapidVid delivered Avatar (19995) at 3840×2160
+and The Matrix (603) at 3840×1600 through the local Worker. FFmpeg decoded
+the top rendition of each. Both played in Chromium after selecting **4K**
+and switching to **English**. Turkish is the default on these playlists.
+The source menu shows English when the master lists that audio track.
+The Worker prioritizes RapidVid offers marked 1440p or higher for probing,
+then uses the rendition dimensions for ranking. A width of at least 3840
+with a height of at least 1440 counts as 4K even when black bars are cropped.
 
 ### FenixFlix
 
 The [FenixFlix add-on](https://fenixflix.fenixhub.online/manifest.json) serves
 Portuguese-dubbed and subtitled movies and episodes from TMDB IDs. Its relay
 links on `stream.fenixhub.online/ff/r/...` redirect to a mirror. The resolver
-requests a redirect check, accepts only the three observed mirror hosts, and
-keeps one copy each of FenixHub, Hollymovies, Zeus and Badger:
+checks the redirect against the expected host for each mirror.
 
 - **FenixHub** (`fenixflix-fenixhub-dub-*`) and **Zeus/Badger** direct MP4s on
   `shy-rain-0798.i3c2953iaijq.workers.dev` and
@@ -748,12 +795,23 @@ keeps one copy each of FenixHub, Hollymovies, Zeus and Badger:
 - **Hollymovies** HLS on `embedplayer2.xyz`.
 - **Zeus/Badger** subtitled MP4 copies are kept separately with the
   `Subtitled` label.
+- **Atlas** offers Portuguese-dubbed HEVC movies. Only the 2160p offer
+  is considered. The Worker upgrades the relay's HTTP location to HTTPS
+  on `cdn.giripocapia.lat` and checks the movie path before probing.
 
 Duplicate mirrors, non-media redirects and untrusted hosts are skipped. MP4
-offers are probed with a 12-byte range request and must return `206` with an
-`ftyp` box. The player ranks English/original audio ahead of Portuguese
+offers must return `206` with an `ftyp` box. Atlas uses the first 1,024 bytes
+to read the HEVC dimensions from the first MP4 sample description. Other
+mirrors use 12 bytes. The player ranks English/original audio ahead of Portuguese
 offerings unless a saved track asks for Portuguese, while leaving every
 dubbed stream available.
+
+December 29, 2026 checks through local Wrangler and FFmpeg confirmed seeking
+and frame decoding for ten 3840-wide Atlas movies, including Interstellar,
+Dune, Dune Part Two, Oppenheimer and Avatar. The Batman measured 3592×1608
+and was excluded from the 4K count. The relay later returned HTTP 403 for
+some of the same films, so Atlas availability can change between lookups.
+None of the sampled TV episodes had a 4K Atlas offer.
 
 Verified with the local Worker, FFmpeg and the Chromium player: Inception
 (27205) Zeus Portuguese and Subtitled MP4s decoded at 1920×1080; Breaking Bad
@@ -784,9 +842,10 @@ Inception Kratos 1080p MP4, Game of Thrones S01E01 Kratos MP4 and Atena HLS
 ### PlavioHD
 
 [PlavioHD](https://hd.plavio.site/manifest.json) aggregates several sources.
-The default unconfigured lookup often exceeded the Worker budget, so requests
-enable only the three verified sources: `source_MoviesBazar`,
-`source_MultiMovies` and `source_Cinejoy`. Accepted offers are:
+The default unconfigured lookup often exceeded the Worker budget. The Worker
+requests `source_MoviesBazar`, `source_MultiMovies` and `source_Cinejoy`.
+The same call enables `source_FrameXTV` for movies or `source_4KHDHub`
+for episodes. Both have a ten-second timeout.
 
 - **MultiMovies** HLS on `img1.hscow.com` / `img1.fcxmb.com`, forwarding only
   the `Origin` and `Referer` expected by its CDN.
@@ -796,6 +855,13 @@ enable only the three verified sources: `source_MoviesBazar`,
   image media type.
 - **MoviesBazar** HLS on `vz-3e1cd9de-c9b.b-cdn.net`; the English and Hindi
   entries share one open playlist with separate audio tracks.
+- **FrameXTV** HLS through `api.framextv.app/api/proxy`. The Worker checks
+  the nested `api.rousav.tech` 4K master path against the requested TMDB
+  movie ID and reconstructs the proxy parameters locally.
+- **4KHDHub** direct TV MKVs from a short list of verified relay hosts.
+  The resolver requires a matching season and episode in the link and
+  rejects redirects. PixelDrain rejected Worker playback with HTTP 403,
+  so those links are excluded.
 
 Add-on-supplied headers are ignored. Verified with the local Worker, FFmpeg
 and the Chromium player: Inception CineJoy · Nebula HLS (8,888 seconds, decoded
@@ -839,10 +905,10 @@ The index lists possible matches. The Worker probes each offer before use.
   Choose the highest direct MP4 on `video.blender.org` by file height.
   All eight passed the Worker probe. Elephants Dream was 720 pixels high,
   Big Buck Bunny 1080, Sintel 818, Tears of Steel 800, both Caminandes
-  sequels 1080, Spring and Sprite Fright 804. The Big Buck Bunny listing
-  mentions 4K but the largest direct MP4 was 1080p. The older
-  [Blender download directory](https://download.blender.org/peach/bigbuckbunny_movies/)
-  offered ZIP files.
+  sequels 1080, Spring and Sprite Fright 804. For Big Buck Bunny the resolver
+  also offers the [Sunflower release](https://bbb3d.renderfarming.net/download.html)
+  from the render project. The 2D 30 fps MP4 passed range reads, FFmpeg
+  decoding and Chromium playback at 3840×2160 through local Wrangler.
 
 Run `bun scripts/index-films.ts` to regenerate `worker/films.json` from Wikidata
 and review the diff. Builds do not fetch this data. The query joins TMDB movie
@@ -854,7 +920,7 @@ titles. They do not add titles to the demo catalog.
 
 | Local Worker test | Direct streams with successful range reads and FFmpeg frame decodes |
 | --- | --- |
-| Big Buck Bunny (10378) | Commons WebM 4000×2250 and Blender MP4 1920×1080 |
+| Big Buck Bunny (10378) | Commons WebM 4000×2250, Sunflower MP4 3840×2160 and Blender MP4 1920×1080 |
 | Sintel (45745) | Commons WebM 2160 pixels high and Blender MP4 818 pixels high |
 | The General (961) | Commons WebM 960×720 and Archive MP4 640×480 |
 | Night of the Living Dead (10331) | Commons WebM and Archive MP4, both 1920×1080 |

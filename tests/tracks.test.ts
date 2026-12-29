@@ -70,5 +70,10 @@ test("dubbed add-on streams stay available and honor a saved language", () => {
   const streams = [turkish, original, pt, english];
   expect(playbackOrder(streams, null)).toEqual([original, english, turkish, pt]);
   expect(playbackOrder(streams, track("Português", "pt-BR"))).toEqual([pt, original, english, turkish]);
+  const dual = { source: "masoko", label: "RapidVid · Turkish / English" };
+  expect(playbackOrder([dual, original], null)).toEqual([original, dual]);
+  expect(playbackOrder([original, dual], track("English", "en"))).toEqual([dual, original]);
+  const uhd = { source: "punkflix", label: "HLS · English" };
+  expect(playbackOrder([original, uhd, english], track("English", "en"))).toEqual([uhd, english, original]);
   expect(streams[0]).toBe(turkish);
 });

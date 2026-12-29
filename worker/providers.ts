@@ -2,6 +2,7 @@ import { ADDON_NAMES, resolveAddon, type Addon } from "./addons";
 import type { Env } from "./env";
 import { filmAvailable, resolveFilm, type FilmProvider } from "./films";
 import type { MediaType, StreamFormat } from "../shared/types";
+import { qualityHeight } from "../shared/quality";
 import {
   aesGcmDecrypt,
   base64UrlDecode,
@@ -329,21 +330,33 @@ function resolveCno(tmdb: number, ep: Episode | null): Promise<Candidate[]> {
 
 async function resolvePunkflix(tmdb: number, ep: Episode | null): Promise<Candidate[]> {
   const referer = "https://player.cinezo.live/";
-  const data = await getJson<{ stream?: { remux?: string; hls?: string } }>(
+  const data = await getJson<{
+    stream?: { remux?: string; hls?: string };
+    quality?: { resolution?: string };
+    audio?: { language?: string }[];
+  }>(
     `https://punkflix.net/${tmdbPath(tmdb, ep)}.json`,
     { Referer: referer },
   );
   const out: Candidate[] = [];
-  for (const key of ["remux", "hls"] as const) {
+  const resolution = data.quality?.resolution;
+  const dimensions = typeof resolution === "string" && resolution.match(/^(\d{3,4})x(\d{3,4})$/);
+  const audio = Array.isArray(data.audio) ? data.audio : [];
+  const english = audio.some(track => /^(en|eng)$/i.test(track?.language ?? ""));
+  const uhd = english && dimensions && qualityHeight(Number(dimensions[1]), Number(dimensions[2])) >= 2160;
+  // The local probe budget can cover just one offer per provider. Prefer
+  // the browser-playable master and keep the MKV for compatible clients.
+  for (const key of ["hls", "remux"] as const) {
     const url = data.stream?.[key];
     if (typeof url === "string" && url) {
       out.push({
         source: "punkflix",
         provider: PROVIDER_NAMES.punkflix,
-        label: key,
+        label: key === "remux" && uhd ? "Remux · English audio available" : key,
         url,
         headers: { Referer: referer },
         formatHint: key === "remux" ? formatFromUrl(url) : "hls",
+        hintQuality: uhd ? 2160 : undefined,
       });
     }
   }
@@ -541,6 +554,14 @@ async function resolveBraflix(tmdb: number, ep: Episode | null): Promise<Candida
   ];
 }
 
+// The ordinary UHD copy often runs out of quota before the Blu-ray remux.
+// This is only a probe preference. The file's tracks determine its label.
+export function englishRemux(candidate: Candidate): boolean {
+  if (candidate.source !== "cinemaos" || candidate.formatHint !== "mkv" || candidate.hintQuality !== 2160) return false;
+  const name = new URL(candidate.url).pathname.split("/").pop()!.replaceAll("%20", " ");
+  return /\bREMUX\b/i.test(name) && /\bEnglish\b/i.test(name);
+}
+
 async function resolveCinemaos(tmdb: number, ep: Episode | null): Promise<Candidate[]> {
   const query = ep
     ? `type=tv&id=${tmdb}&season=${ep.season}&episode=${ep.episode}`
@@ -574,6 +595,7 @@ async function resolveCinemaos(tmdb: number, ep: Episode | null): Promise<Candid
       hintQualityLabel: hint ? qualityLabel(hint) : undefined,
     });
   }
+  if (ep) out.sort((a, b) => Number(englishRemux(b)) - Number(englishRemux(a)));
   return out;
 }
 
