@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
+import { skipPoint } from "../../src/player/episodes";
+import { readSegments } from "../../src/player/segments";
 import { recovery } from "../../src/player/resolution";
 import type { WatchResponse, WatchStream } from "../../shared/types";
 import { choosePicture, createController, sounds, type PlayerDeps } from "../src/player/controller";
@@ -51,6 +53,21 @@ beforeEach(() => void jest.useFakeTimers());
 afterEach(() => void jest.useRealTimers());
 
 describe("playback", () => {
+  test("the native seek stops at the start of the scene between credit sections", async () => {
+    const t = setup({ at: 3250 });
+    await t.player.open(request);
+    t.ready();
+    const { position, duration } = t.player.getState();
+    const segments = readSegments({ credits: [
+      { start_ms: 3200000, end_ms: 3500500 }, { start_ms: 3550000, end_ms: null },
+    ] }, duration);
+    const point = skipPoint(request, position, duration, segments);
+    expect(point?.label).toBe("Skip credits");
+    t.player.seek(point!.to);
+    expect(t.calls).toContainEqual(["seek", 3500.5]);
+    expect(skipPoint(request, t.player.getState().position, duration, segments)).toBeNull();
+    t.player.close();
+  });
   test("background and PiP transitions save without restarting native playback",async()=>{
     const t=setup();
     await t.player.open(request);

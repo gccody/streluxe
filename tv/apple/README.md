@@ -14,7 +14,9 @@ paired Apple TV or tvOS simulator. It has no third-party dependencies.
 2. Browse **Home** or use **Search**. Select a movie and press **Play**, or select a
    show, choose a season and press the episode you want. Scheduled episodes are hidden
    when the catalog lists their future air date.
-3. Use the Siri Remote for AVKit playback controls. Press **Back** to exit.
+3. Use the Siri Remote for AVKit playback controls. When timestamps are available, select
+   **Skip intro**, **Skip recap** or **Skip credits**. **Next episode** appears during final
+   credits if another episode is available. Press **Back** to exit.
 4. Open **Account** to sign out. If the site is unreachable at launch,
    **Forget this session** removes the local session only.
 

@@ -469,8 +469,8 @@ export function toggleCollection(id:string,item:TitleSummary) {
 }
 
 export interface Markers { start:number; end:number; credits:number }
-export function markers(key:string): Markers | undefined {
-  return load<Record<string,Markers>>(profileKey("markers"),raw => isObject(raw) ? raw as Record<string,Markers> : {})[key];
+export function markers(key: string, profileId?: string): Markers | undefined {
+  return load<Record<string,Markers>>(profileKey("markers", profileId),raw => isObject(raw) ? raw as Record<string,Markers> : {})[key];
 }
 export function setMarkers(key:string, value:Markers) {
   const data = load(profileKey("markers"),raw => isObject(raw) ? raw : {});

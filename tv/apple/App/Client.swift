@@ -79,6 +79,80 @@ struct Selection: Identifiable {
     var season: Int?
     var episode: Int?
     var seasons: [Season] = []
+
+    var next: Selection? {
+        guard let season, let episode else { return nil }
+        for part in seasons where part.id >= season {
+            let number = part.id == season ? episode + 1 : 1
+            if number <= part.episodeCount {
+                return Selection(title: title, season: part.id, episode: number, seasons: seasons)
+            }
+        }
+        return nil
+    }
+}
+
+struct ResumePoint: Decodable {
+    struct Markers: Decodable { let start, end, credits: Double }
+    let position: Int
+    let markers: Markers?
+
+    func applyingMarkers(to ranges: [SkipSegment], duration: Double) -> [SkipSegment] {
+        guard let markers else { return ranges }
+        var result = ranges.sorted { $0.start < $1.start }
+        if markers.start < markers.end, markers.end / 1000 < duration {
+            result.removeAll { $0.kind == .intro }
+            result.insert(SkipSegment(kind: .intro, start: markers.start / 1000, end: markers.end / 1000), at: 0)
+        }
+        let start = markers.credits / 1000
+        if start > 0, start < duration {
+            if let index = result.firstIndex(where: { $0.kind == .credits }) {
+                if start < result[index].end {
+                    result[index] = SkipSegment(kind: .credits, start: start, end: result[index].end)
+                }
+            } else {
+                result.append(SkipSegment(kind: .credits, start: start, end: duration))
+            }
+        }
+        return result
+    }
+}
+
+struct SkipSegment: Equatable {
+    enum Kind: String { case credits, intro, recap }
+    let kind: Kind
+    let start: Double
+    let end: Double
+    var label: String { "Skip " + kind.rawValue }
+
+    static func decode(_ data: Data, duration: Double) -> [SkipSegment] {
+        struct Range: Decodable {
+            let start_ms: Double?
+            let end_ms: Double?
+            enum CodingKeys: CodingKey { case start_ms, end_ms }
+            init(from decoder: Decoder) throws {
+                let fields = try decoder.container(keyedBy: CodingKeys.self)
+                start_ms = try fields.decode(Double?.self, forKey: .start_ms)
+                end_ms = try fields.decode(Double?.self, forKey: .end_ms)
+            }
+        }
+        struct Times: Decodable {
+            let group_duration_ms: Double?
+            let intro, recap, credits: [Range]?
+        }
+        guard let times = try? JSONDecoder().decode(Times.self, from: data) else { return [] }
+        if let runtime = times.group_duration_ms, runtime > 0, abs(runtime / 1000 - duration) > 30 { return [] }
+        func ranges(_ entries: [Range]?, _ kind: Kind) -> [SkipSegment] {
+            (entries ?? []).compactMap { range in
+                let start = (range.start_ms ?? 0) / 1000
+                let end = range.end_ms.map { $0 / 1000 } ?? duration
+                guard start >= 0, start < end, end <= duration + (kind == .credits ? 1 : 0),
+                      kind == .credits ? start > 0 : range.end_ms != nil else { return nil }
+                return SkipSegment(kind: kind, start: start, end: min(end, duration))
+            }
+        }
+        return ranges(times.credits, .credits) + ranges(times.intro, .intro) + ranges(times.recap, .recap)
+    }
 }
 
 struct Stream: Decodable {
@@ -229,6 +303,34 @@ struct Client {
         return try JSONDecoder().decode(Detail.self, from: data).available
     }
 
+    func segments(_ selection: Selection, duration: Double,
+                  publish: @MainActor ([SkipSegment]) -> Void) async {
+        guard duration.isFinite, duration > 0, duration < 1_000_000 else { return }
+        var episode = ""
+        if let season = selection.season, let number = selection.episode {
+            episode = "season=\(season)&episode=\(number)"
+        }
+        let query = "tmdb_id=\(selection.title.id)&duration_ms=\(Int((duration * 1000).rounded()))&details=true"
+        let url = "https://api.theintrodb.org/v4/media?" + query + (episode.isEmpty ? "" : "&" + episode)
+        // Never send the site's Cookie header to the public API.
+        var primary: [SkipSegment] = []
+        if let url = URL(string: url),
+           let (data, response) = try? await session.data(for: URLRequest(url: url, timeoutInterval: 4)),
+           (response as? HTTPURLResponse)?.statusCode == 200 {
+            primary = SkipSegment.decode(data, duration: duration)
+        }
+        guard !Task.isCancelled else { return }
+        await publish(primary)
+        guard !primary.contains(where: { $0.kind == .credits }) ||
+            (!episode.isEmpty && !primary.contains(where: { $0.kind == .intro })) else { return }
+        let path = "/api/segments/" + selection.title.key + (episode.isEmpty ? "" : "?" + episode)
+        guard let (data, _) = try? await request(path), !Task.isCancelled else { return }
+        let missing = SkipSegment.decode(data, duration: duration).filter { other in
+            !primary.contains { $0.kind == other.kind || ($0.start < other.end && other.start < $0.end) }
+        }
+        await publish(primary + missing)
+    }
+
     func streams(_ selection: Selection) async throws -> [Stream] {
         struct Offers: Decodable { let streams: [Stream] }
         var query = [URLQueryItem(name: "title", value: selection.title.title)]
@@ -269,12 +371,11 @@ struct Client {
         return try JSONDecoder().decode(TVHistory.self, from: data)
     }
 
-    func resume(_ choice: Selection, account: Account) async throws -> Int {
-        struct Point: Decodable { let position: Int }
+    func resume(_ choice: Selection, account: Account) async throws -> ResumePoint {
         var body = historyBody(account, choice)
         body["mode"] = "resume"
         let (data, _) = try await request("/api/account/tv-history", body: body)
-        return try JSONDecoder().decode(Point.self, from: data).position
+        return try JSONDecoder().decode(ResumePoint.self, from: data)
     }
 
     func checkpoint(_ choice: Selection, account: Account, at position: Int, duration: Int) async throws {

@@ -37,7 +37,8 @@ function move(scope: HTMLElement, direction: string) {
   const from = document.activeElement as HTMLElement;
   let next: HTMLElement | undefined;
   if (!controls.includes(from)) {
-    next = controls.find(el => el.matches('[data-do="toggle"],.main-nav [aria-current],.gate-tile')) ?? controls[0];
+    next = controls.find(el => el.matches('[data-do="skip-marker"],.player-card [data-do="next"]')) ??
+      controls.find(el => el.matches('[data-do="toggle"],.main-nav [aria-current],.gate-tile')) ?? controls[0];
   } else {
     const origin = from.getBoundingClientRect();
     const horizontal = direction === "ArrowRight" || direction === "ArrowLeft";
@@ -110,7 +111,8 @@ export function installRemote(back: () => void) {
       event.stopImmediatePropagation();
       return;
     }
-    if (ok && player && !dialog && (target === player || !player.classList.contains("is-awake") && scope === player)) {
+    if (ok && player && !dialog && !target.closest(".player-skip,.player-card") &&
+        (target === player || !player.classList.contains("is-awake") && scope === player)) {
       event.preventDefault();
       event.stopImmediatePropagation();
       player.querySelector<HTMLElement>('[data-do="toggle"]')?.click();

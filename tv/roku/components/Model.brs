@@ -118,3 +118,94 @@ end function
 function isNumericValue(value as dynamic) as boolean
     return numberOrZero(value) > 0 or type(value) = "roLongInteger" or type(value) = "LongInteger"
 end function
+
+function followingEpisode(seasons as object, season as integer, episode as integer) as dynamic
+    for each part in seasons
+        if part.season = season and episode < part.episodes then return {season: season, episode: episode + 1}
+        if part.season > season then return {season: part.season, episode: 1}
+    end for
+    return invalid
+end function
+
+function segmentRanges(data as dynamic, duration as float) as object
+    result = []
+    if type(data) <> "roAssociativeArray" or duration <= 0 then return result
+    runtime = numberOrZero(data.group_duration_ms)
+    if runtime > 0 and abs(runtime / 1000 - duration) > 30 then return result
+    for each kind in ["credits", "intro", "recap"]
+        if type(data[kind]) = "roArray"
+            for each entry in data[kind]
+                if type(entry) = "roAssociativeArray"
+                    span = readSegment(entry, kind, duration)
+                    if span <> invalid then result.push(span)
+                end if
+            end for
+        end if
+    end for
+    return result
+end function
+
+function readSegment(entry as object, kind as string, duration as float) as dynamic
+    if not entry.doesExist("start_ms") or not entry.doesExist("end_ms") then return invalid
+    first = entry.start_ms
+    last = entry.end_ms
+    if first = invalid and kind <> "credits" then first = 0
+    if type(first) <> "Integer" and type(first) <> "roInt" and type(first) <> "roInteger" then return invalid
+    if first < 0 or (kind = "credits" and first = 0) then return invalid
+    if last = invalid and kind = "credits"
+        finish = duration
+    else
+        if numberOrZero(last) <= 0 then return invalid
+        finish = last / 1000
+        if finish > duration and kind = "credits" and finish <= duration + 1 then finish = duration
+    end if
+    if finish > duration or first / 1000 >= finish then return invalid
+    return {kind: kind, startAt: first / 1000, finish: finish}
+end function
+
+function hasSegment(ranges as object, kind as string) as boolean
+    for each span in ranges
+        if span.kind = kind then return true
+    end for
+    return false
+end function
+
+function mergeSegments(primary as object, extra as object) as object
+    result = []
+    result.append(primary)
+    for each span in extra
+        useRange = true
+        for each known in primary
+            if known.kind = span.kind or (known.startAt < span.finish and span.startAt < known.finish) then useRange = false
+        end for
+        if useRange then result.push(span)
+    end for
+    return result
+end function
+
+function activeSegment(ranges as object, position as float, duration as float) as dynamic
+    if position >= duration - 1 then return invalid
+    for each span in ranges
+        if position >= span.startAt and position < span.finish then return span
+    end for
+    return invalid
+end function
+
+function applyMarkers(ranges as object, manual as dynamic, duration as float) as object
+    if type(manual) <> "roAssociativeArray" then return ranges
+    result = []
+    first = numberOrZero(manual.start) / 1000
+    finish = numberOrZero(manual.end) / 1000
+    credits = numberOrZero(manual.credits) / 1000
+    intro = first < finish and finish < duration
+    if intro then result.push({kind: "intro", startAt: first, finish: finish})
+    for each span in ranges
+        if span.kind = "credits" and credits > 0
+            if credits < span.finish then span = {kind: "credits", startAt: credits, finish: span.finish}
+            credits = 0
+        end if
+        if span.kind <> "intro" or not intro then result.push(span)
+    end for
+    if credits > 0 and credits < duration then result.push({kind: "credits", startAt: credits, finish: duration})
+    return result
+end function

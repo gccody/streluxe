@@ -96,9 +96,19 @@ Automatic playback favors compatible streams. Enable **Prefer highest quality** 
   device before switching. This does not remotely stop the first player.
 - Save a series to any list to see an in-app Home alert for its latest TMDB episode within 14 days of
   airing. Watching it to completion or dismissing the alert clears it for this profile.
-- **Skip times** in the web player takes three timestamps in seconds for the current episode or film.
+- **Skip recap**, **Skip intro** and **Skip credits** appear when the player has timestamps.
+  Select a button to skip that section. A break between credit sections lets you watch the scene in
+  between. When a following episode is available, the player offers **Next episode** during the final
+  credits. Web and mobile keep their usual countdown when credit times are missing. When casting,
+  use the skip button in the sender's playback dialog.
+- The player sends the TMDB ID, episode numbers and runtime directly to
+  [TheIntroDB](https://theintrodb.org/docs). If credits or a TV intro are missing, the site looks
+  up the IMDb ID through TMDB (Cno in demo mode) and asks [IntroDB](https://api.introdb.app/) for
+  missing sections. Neither service gets the video, stream URL or Streluxe credentials. Playback
+  starts independently of these lookups. Timestamps are community contributions and may differ by cut.
+- **Skip times** in the web player overrides automatic times for the current episode or film.
   For example, `15, 85, 2500` makes Skip intro available from 15 until 85 seconds and Skip credits
-  available from 2500 seconds. Use `0, 0, 0` to clear. The phone player can mark the current position.
+  available from 2500 seconds. Use `0, 0, 0` to restore automatic times. The phone player can mark the current position.
   Autoplay prepares the next released episode in the final 90 seconds.
 - Changes made during an outage are queued on this device and retried on reconnect or your next
   signed-in visit. Leave device storage enabled. The queue can contain list, search and history data.
@@ -340,6 +350,7 @@ Source administration is separate and requires the configured bearer token.
 | `GET /api/home` | Hero titles plus catalog rows |
 | `GET /api/search?q=...` | Movies, TV and people matching a query |
 | `GET /api/runtime/:mediaType/:id` | Runtime in minutes, zero when unknown |
+| `GET /api/segments/:mediaType/:id` | IntroDB fallback ranges in milliseconds. TV requests require `season` and `episode` |
 | `GET /api/person/:id` | Biography and credits |
 | `GET /api/collection/:id` | Collection in release order |
 | `GET /api/account/metrics` | Owner-only playback statistics |

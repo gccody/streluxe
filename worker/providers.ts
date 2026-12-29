@@ -298,18 +298,24 @@ async function resolveVixsrc(tmdb: number, ep: Episode | null): Promise<Candidat
   }
 }
 
-async function resolveCineJoy(tmdb: number, ep: Episode | null): Promise<Candidate[]> {
-  // Solara addresses a series by its IMDb ID, then season and episode.
-  const type = ep ? "tv" : "movie";
+export async function cnoImdbId(type: MediaType, tmdb: number) {
   const meta = await getJson<{ id: number; type: string; imdbId?: string }>(
     `https://cno.to/api/${type}/${tmdb}`, {}, { retries: 1, timeoutMs: 4_000 },
   );
   if (meta?.id !== tmdb || meta.type !== type || typeof meta.imdbId !== "string" ||
-      !/^tt\d+$/.test(meta.imdbId)) return [];
+      !/^tt\d+$/.test(meta.imdbId)) return undefined;
+  return meta.imdbId;
+}
+
+async function resolveCineJoy(tmdb: number, ep: Episode | null): Promise<Candidate[]> {
+  // Solara addresses a series by its IMDb ID, then season and episode.
+  const type = ep ? "tv" : "movie";
+  const imdbId = await cnoImdbId(type, tmdb);
+  if (!imdbId) return [];
   const suffix = ep ? `/${ep.season}/${ep.episode}` : "";
   return [{
     source: "cinejoy", provider: PROVIDER_NAMES.cinejoy, label: "Solara",
-    url: `https://vedge.cursed.st/${type}/${meta.imdbId}${suffix}/master.m3u8`,
+    url: `https://vedge.cursed.st/${type}/${imdbId}${suffix}/master.m3u8`,
     headers: { Origin: "https://cinejoy.pk", Referer: "https://cinejoy.pk/" },
     formatHint: "hls",
   }];

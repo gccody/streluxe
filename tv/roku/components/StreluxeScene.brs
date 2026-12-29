@@ -219,6 +219,7 @@ sub onResponse(event as object)
         historyLoaded(data)
     else if action = "resume"
         m.resumeAt = numberOrZero(data.position)
+        m.manual = data.markers
         request("watch", "", "Finding a playable source...")
     else if action = "logout"
         forget()
@@ -415,6 +416,11 @@ end sub
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false
     if m.video <> invalid
+        if key = "down" and m.skipButton.visible
+            m.skipButton.visible = false
+            m.video.setFocus(true)
+            return true
+        end if
         if key <> "back" then return false
         leaveVideo()
         return true

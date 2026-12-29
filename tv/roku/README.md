@@ -30,7 +30,9 @@ manifest, channel code and generated images.
 3. Use the arrows to move between rows and titles. Press **OK** to play a movie
    or choose a season and episode. Press **✱** to search. **Back** from the
    catalog focuses the top menu. Choose **Home** to clear a search.
-4. Use the native playback controls to pause, seek and resume. **Back** closes
+4. Use the native playback controls to pause, seek and resume. When a skip button
+   appears, press **OK** to skip the section or **Down** to keep watching.
+   **Next episode** appears during final credits when available. **Back** closes
    playback and requests revocation of the link. If the channel closes abruptly,
    a link can remain valid until replaced, signed out or expired (at most six hours).
 5. In **Account**, choose **Sign out** to revoke the session on the server.

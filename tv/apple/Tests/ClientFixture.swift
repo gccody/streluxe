@@ -12,11 +12,13 @@ private final class Fixture: URLProtocol {
 
     override func startLoading() {
         let url = request.url!
-        precondition(url.host() == "watch.invalid")
+        precondition(url.host() == "watch.invalid" || url.host() == "api.theintrodb.org")
         var headers = ["Content-Type": "application/json"]
         var status = 200
         var json = "{}"
-        if url.path != "/api/account/login" && !url.path.contains("/pair-") {
+        if url.host() == "api.theintrodb.org" {
+            precondition(request.value(forHTTPHeaderField: "Cookie") == nil)
+        } else if url.path != "/api/account/login" && !url.path.contains("/pair-") {
             precondition(request.value(forHTTPHeaderField: "Cookie") == "__Host-session=" + token)
         }
         var body: [String: Any] = [:]
@@ -32,6 +34,12 @@ private final class Fixture: URLProtocol {
             }
         }
         switch url.path {
+        case "/v4/media":
+            precondition(url.query == "tmdb_id=42&duration_ms=600000&details=true&season=2&episode=3")
+            json = #"{"intro":[{"start_ms":null,"end_ms":23000}],"credits":[{"start_ms":-1,"end_ms":null}]}"#
+        case "/api/segments/tv/42":
+            precondition(url.query == "season=2&episode=3")
+            json = #"{"intro":[{"start_ms":0,"end_ms":40000}],"credits":[{"start_ms":500000,"end_ms":550000},{"start_ms":570000,"end_ms":null}]}"#
         case "/api/account/pair-start":
             precondition(body["device"] as? String == "Apple TV")
             json = #"{"code":"ABCDE23456","proof":"private","image":"png"}"#
@@ -71,7 +79,7 @@ private final class Fixture: URLProtocol {
             if body["mode"] as? String == "save" {
                 precondition(body["position"] as? Int == 87 && body["episode"] as? Int == 3)
             } else if body["mode"] as? String == "resume" {
-                json = #"{"position":87}"#
+                json = #"{"position":87,"markers":{"start":1000,"end":20000,"credits":510000}}"#
             } else {
                 json = #"{"profiles":[{"id":"child","name":"Kid"}],"rows":[]}"#
             }
@@ -113,9 +121,18 @@ struct Check {
         let history = try await scoped.history(account)
         precondition(history.profiles.first?.id == "child")
         let episode = Selection(title: title, season: season.id, episode: 3, seasons: [season])
+        precondition(episode.next == nil)
+        precondition(Selection(title: title, season: 2, episode: 2, seasons: [season]).next?.episode == 3)
+        var ranges: [SkipSegment] = []
+        await scoped.segments(episode, duration: 600) { ranges = $0 }
+        precondition(ranges.map(\.end) == [23, 550, 600])
+        precondition(!ranges.contains { $0.start <= 560 && $0.end > 560 })
         try await scoped.checkpoint(episode, account: account, at: 87, duration: 600)
         let offset = try await scoped.resume(episode, account: account)
-        precondition(offset == 87)
+        precondition(offset.position == 87)
+        let adjusted = offset.applyingMarkers(to: ranges, duration: 600)
+        precondition(adjusted.map(\.start) == [1, 510, 570])
+        precondition(adjusted.map(\.end) == [20, 550, 600])
         let offers = try await client.streams(Selection(title: title, season: season.id, episode: 3))
         precondition(offers.map(\.id) == [2, 3])
         for offer in offers {

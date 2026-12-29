@@ -10,6 +10,7 @@ interface Props {
   at: number;
   duration: number;
   airPlay: boolean;
+  skip(at: number, duration: number): { label: string; to: number } | null;
   onConnect(): void;
   onProgress(position: number, duration: number): void;
   onClose(position: number, finished: boolean): void;
@@ -17,7 +18,7 @@ interface Props {
 
 type Google = Awaited<ReturnType<typeof googleCast>>;
 
-export function CastDialog({ stream, type, title, at, duration, airPlay, onConnect, onProgress, onClose }: Props) {
+export function CastDialog({ stream, type, title, at, duration, airPlay, skip, onConnect, onProgress, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const video = useRef<AirVideo>(null);
   const active = useRef<AbortController | null>(null);
@@ -157,6 +158,7 @@ export function CastDialog({ stream, type, title, at, duration, airPlay, onConne
     else if (video.current) video.current.currentTime = time;
   }
 
+  const point = receiver && skip(position, length);
   return (
     <dialog ref={dialog} className="popup cast-dialog" aria-labelledby="cast-title"
       onClose={() => onClose(position, finished.current)}>
@@ -177,6 +179,8 @@ export function CastDialog({ stream, type, title, at, duration, airPlay, onConne
       {receiver ? (
         <>
           <p>{clock(position)} / {clock(length)}</p>
+          {point && <button className="btn btn--primary" data-do="cast-skip"
+            onClick={() => seek(point.to - position)}>{point.label}</button>}
           <div className="actions">
             <button className="btn btn--secondary" data-do="cast-back" onClick={() => seek(-10)}>−10 s</button>
             <button className="btn btn--primary" data-do="cast-toggle" data-paused={paused} onClick={toggle}>

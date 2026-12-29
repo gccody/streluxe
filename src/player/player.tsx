@@ -1,6 +1,7 @@
-import { episodeKey, parseMarkers, prepareNext, skipPoint } from "./episodes";
+import { episodeKey, parseMarkers, prepareNext, skipPoint, skipState } from "./episodes";
 import { activeProfile, markers, saveProgress, setMarkers } from "../core/store";
 import { castType, type AirVideo } from "./cast";
+import { loadSegments, type Segment } from "./segments";
 import { CastDialog } from "./CastDialog";
 import { playerShortcuts } from "./shortcuts";
 import { createPlayback } from "./playback";
@@ -95,6 +96,14 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
   let streams: WatchStream[] = [];
   let sequence = 0;
   let abort: AbortController | null = null;
+  let segments: Segment[] = [];
+  let lookup: AbortController | undefined;
+  let lookupKey = "";
+  function resetSegments() {
+    lookup?.abort();
+    lookupKey = "";
+    segments = [];
+  }
   let scrubbing = false;
   let panel: Panel | null = null;
   let subtitles: Subtitles | null = null;
@@ -302,6 +311,8 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
     abort = new AbortController();
     const { signal } = abort;
     const { mediaType, id, episode } = next;
+    resetSegments();
+    el("skip-marker").hidden = true;
     request = next;
     response = null;
     streams = [];
@@ -457,6 +468,7 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
       cast: (
         <CastDialog
           stream={stream.id}
+          skip={(at, duration) => request && skipPoint(request, at, duration, segments)}
           type={type}
           at={media.currentTime}
           duration={Number.isFinite(media.duration) ? media.duration : 0}
@@ -632,16 +644,13 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
     wake();
   }
 
-  /** How long before the end the next episode is offered. */
-  const lead = (duration: number): number => Math.min(40, Math.max(12, duration * 0.02));
-
-  function paintCard(): void {
+  function paintCard(offerNext: boolean): void {
     const media = video();
     const next = episodeAfter();
     if (!media || !next || cardDismissed || !playback.ready || !Number.isFinite(media.duration)) return;
     const left = media.duration - media.currentTime;
     const card = el("card");
-    if (left > lead(media.duration) || media.ended) {
+    if (!offerNext || media.ended) {
       if (!card.hidden) dismiss("card");
       return;
     }
@@ -679,7 +688,7 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
         if (!request || !playback.ready) return;
         const key = episodeKey(request);
         const old = markers(key);
-        const text = prompt("Seconds for this episode or film: intro start, intro end, credits start. Use 0 to disable.",old ? [old.start,old.end,old.credits].join(", ") : "0, 0, 0");
+        const text = prompt("Seconds for this episode or film: intro start, intro end, credits start. Use 0 for automatic times.",old ? [old.start,old.end,old.credits].join(", ") : "0, 0, 0");
         if (text === null) return;
         const value = parseMarkers(text,video()!.duration);
         if (!value) return host.tell("Enter three times in seconds within this video.");
@@ -689,7 +698,7 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
       }
       case "skip-marker": {
         const media = video()!;
-        const point = request && skipPoint(request,media.currentTime,media.duration);
+        const point = request && skipPoint(request, media.currentTime, media.duration, segments);
         if (point) seekTo(point.to);
         return;
       }
@@ -780,11 +789,28 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
     });
   }
 
-  function updateSkip(media:HTMLVideoElement) {
-    const point = playback.ready && request && skipPoint(request,media.currentTime,media.duration);
+  function updateSkip(media: HTMLVideoElement) {
+    if (media !== video()) return;
     const button = el("skip-marker");
-    button.hidden = !point;
-    if (point && button.textContent!==point.label) button.textContent=point.label;
+    if (!request || !playback.ready || !Number.isFinite(media.duration) || media.duration <= 0) {
+      button.hidden = true;
+      if (!el("card").hidden) dismiss("card");
+      return;
+    }
+    const key = playback.activeIndex + ":" + Math.round(media.duration);
+    if (key !== lookupKey) {
+      resetSegments();
+      lookupKey = key;
+      lookup = new AbortController();
+      void loadSegments(request, media.duration, lookup.signal, ranges => {
+        segments = ranges;
+        updateSkip(media);
+      });
+    }
+    const { point, offerNext } = skipState(request, media.currentTime, media.duration, segments);
+    paintCard(offerNext);
+    button.hidden = !point || (offerNext && !!episodeAfter());
+    if (point && button.textContent !== point.label) button.textContent = point.label;
   }
 
   function connectPicture(): void {
@@ -809,11 +835,11 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
       updateSkip(media);
       if (request && !cardDismissed && !media.paused) prepareNext(request.id,episodeAfter(),media.duration-media.currentTime);
       if (!scrubbing) paintTime();
-      paintCard();
       if (!media.paused) { progress.tick(); playback.stats.tick(); }
     });
     media.addEventListener("progress", () => !scrubbing && paintTime());
-    media.addEventListener("durationchange", () => paintTime());
+    media.addEventListener("durationchange", () => { paintTime(); updateSkip(media); });
+    media.addEventListener("playing", () => updateSkip(media));
     media.addEventListener("play", () => {
       dismiss("end");
       paintPlaying();
@@ -930,6 +956,7 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
       sequence++;
       abort?.abort();
       abort = null;
+      resetSegments();
       for (const timer of [sleepTimer, restTimer, bezelTimer]) window.clearTimeout(timer);
       if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
       if (wentFullscreen && document.fullscreenElement) document.exitFullscreen().catch(() => {});

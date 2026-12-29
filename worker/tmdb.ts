@@ -178,6 +178,11 @@ async function tmdbGet<T>(
   return (await res.json()) as T;
 }
 
+export async function tmdbImdbId(env: Env, type: MediaType, id: number) {
+  const data = await tmdbGet<{ imdb_id?: string }>(env, `/${type}/${id}/external_ids`);
+  return data.imdb_id;
+}
+
 function yearOf(raw: { release_date?: string | null; first_air_date?: string | null }): string | null {
   const date = raw.release_date || raw.first_air_date || "";
   return /^\d{4}/.test(date) ? date.slice(0, 4) : null;

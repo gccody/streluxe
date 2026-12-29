@@ -1,3 +1,4 @@
+import { fallbackSegments } from "./segments";
 import { receiver } from "./cast";
 import { resolutionMetric } from "./metrics";
 import { accountApi, currentAccount, sessionHash } from "./accounts";
@@ -108,6 +109,19 @@ async function handleApi(
 
   if (path === "/api/providers") {
     return json({ providers: await listProviders(env) });
+  }
+
+  const segments = /^\/api\/segments\/(movie|tv)\/(\d+)$/.exec(path);
+  if (segments) {
+    const type = segments[1] as MediaType;
+    const id = Number(segments[2]);
+    const season = Number(url.searchParams.get("season"));
+    const episode = Number(url.searchParams.get("episode"));
+    if (![id, ...(type === "tv" ? [season, episode] : [])].every(n => Number.isSafeInteger(n) && n > 0)) {
+      return json({ error: "Invalid title or episode" }, { status: 400 });
+    }
+    const data = await fallbackSegments(env, type, id, season, episode).catch(() => ({}));
+    return json(data, { headers: { "Cache-Control": "no-store" } });
   }
 
   const watchMatch = /^\/api\/watch\/(movie|tv)\/(\d+)$/.exec(path);

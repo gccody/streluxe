@@ -1,9 +1,11 @@
 import { Paths } from "expo-file-system";
-import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, Modal, Platform, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PlayerView, type PlayerRef } from "streluxe-player";
-import { activeProfile, releasedSeasons, summaryOf } from "#web/core/store";
+import { useSegments } from "@/player/segments";
+import { skipState } from "#web/player/episodes";
+import { activeProfile, nextEpisode, releasedSeasons, summaryOf } from "#web/core/store";
 import type { TitleDetail, TitleSummary } from "#shared/types";
 import { clock } from "#web/player/progress";
 import { progressText, sizeText, type DownloadManager, type DownloadRow, type Video } from "@/core/downloads";
@@ -67,11 +69,30 @@ function Entry({ owner, video, detail }: { owner: DownloadManager; video: Video;
   );
 }
 
-function OfflinePlayer({ owner, row, close }: { owner: DownloadManager; row: DownloadRow; close: () => void }) {
+function OfflinePlayer({ owner, row, close, play }: {
+  owner: DownloadManager; row: DownloadRow; close: () => void; play: (row: DownloadRow) => void;
+}) {
   const native = useRef<PlayerRef>(null);
   const [paused, pause] = useState(false);
   const [initial] = useState(() => startPosition(row));
   const [position, setPosition] = useState(initial);
+  const [duration, setDuration] = useState(0);
+  const video = row.video;
+  const request = useMemo(() => video && ({
+    mediaType: video.item.mediaType, id: video.item.id, season: video.season, episode: video.episode,
+  }) || null, [video]);
+  const ranges = useSegments(request, duration, row.file);
+  useEffect(() => {
+    // Keep the last successful match with this file for offline playback.
+    if (ranges?.length) {
+      row.segments = ranges;
+      owner.changed();
+    }
+  }, [ranges, owner, row]);
+  const skip = request && skipState(request, position, duration, ranges?.length ? ranges : row.segments, video?.profileId);
+  const next = video && video.season != null && video.episode != null && skip?.offerNext
+    ? nextEpisode(video.seasons ?? [], { season: video.season, episode: video.episode }) : null;
+  const following = video && next && owner.find({ ...video, ...next });
   const current = useRef({ position: initial, duration: 0, last: initial, ended: false });
   const safe = useSafeAreaInsets();
   // A Modal can commit its children before UIKit attaches the native player.
@@ -111,6 +132,7 @@ function OfflinePlayer({ owner, row, close }: { owner: DownloadManager; row: Dow
           p.position = e.position;
           p.duration = e.duration;
           setPosition(e.position);
+          setDuration(e.duration);
           if (Math.abs(p.last - e.position) >= 5) {
             p.last = e.position;
             savePosition(owner, row, e.position, e.duration);
@@ -123,6 +145,15 @@ function OfflinePlayer({ owner, row, close }: { owner: DownloadManager; row: Dow
           close();
         }}
       />
+      {following?.state === "ready" ? (
+        <Button small kind="primary" label="Next episode" onPress={() => {
+          current.current.ended = true;
+          savePosition(owner, row, duration, duration, true);
+          play(following);
+        }} />
+      ) : skip?.point && (
+        <Button small kind="primary" label={skip.point.label} onPress={() => void native.current?.seek(skip.point!.to)} />
+      )}
       <T style={styles.heading}>{clock(position)}</T>
       <View style={styles.controls}>
         <Button small label="−10 s" onPress={() => void native.current?.seek(Math.max(0, position - 10))} />
@@ -203,7 +234,7 @@ export function Downloads({ offline = false }: { offline?: boolean }) {
     <>
       <Button label="Downloads" onPress={() => setOpen(true)} />
       <Modal visible={open} onRequestClose={close}>
-        {playing ? <OfflinePlayer owner={owner} row={playing} close={close} /> :
+        {playing ? <OfflinePlayer key={playing.file} owner={owner} row={playing} close={close} play={play} /> :
           <DownloadList owner={owner} profile={profile} close={close} play={play} />}
       </Modal>
     </>

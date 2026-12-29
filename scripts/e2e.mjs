@@ -34,7 +34,7 @@ try {
   const post = (action, data, site = origin) => fetch(origin + "/api/account/" + action, {
     method:"POST", headers:{ Origin:site, "Content-Type":"application/json" }, body: JSON.stringify(data)
   });
-  for (const path of ["home","watch/movie/1","stream/1","title/tv/1396","account/members","account/data"]) {
+  for (const path of ["home","watch/movie/1","segments/tv/1396?season=1&episode=1","stream/1","title/tv/1396","account/members","account/data"]) {
     assert.equal((await fetch(origin + "/api/" + path)).status,401,path);
   }
   assert.equal((await post("login",{}, "https://elsewhere.test")).status,403);
@@ -189,6 +189,20 @@ try {
     return route.fulfill({ status:206, contentType:"video/webm", body:file.subarray(start),
       headers:{"Accept-Ranges":"bytes","Content-Range":`bytes ${start}-${file.length-1}/${file.length}`} });
   };
+  await member.route("https://api.theintrodb.org/v4/media?*", route => {
+    const params = new URL(route.request().url()).searchParams;
+    assert.equal(params.get("tmdb_id"), "1396");
+    assert.equal(params.get("season"), "1");
+    assert.equal(params.get("episode"), "1");
+    assert.equal(params.get("duration_ms"), "180000");
+    assert.equal(route.request().headers().cookie, undefined);
+    return route.fulfill({ headers: { "Access-Control-Allow-Origin": "*" }, json: {
+      recap: [{start_ms:null,end_ms:10000}], intro: [{start_ms:10000,end_ms:20000}]
+    } });
+  });
+  await member.route("**/api/segments/tv/1396?season=1&episode=1", route => route.fulfill({json:{
+    credits:[{start_ms:140000,end_ms:160000},{start_ms:175000,end_ms:null}]
+  }}));
   await member.route("**/api/stream/2", serveClip);
   await member.route("**/api/cast/**", serveClip);
   await member.locator('#dialog-root a[href="/watch/tv/1396/1/1"]').first().click();
@@ -197,6 +211,9 @@ try {
   assert.equal(await member.evaluate(() => performance.getEntriesByName("streluxe:play-to-playing").length),1);
   const startup = await member.evaluate(() => performance.getEntriesByName("streluxe:play-to-playing")[0].duration);
   assert.ok(startup < 10000, "Synthetic fallback took " + startup + " ms");
+  await button(member,"Skip recap").click();
+  await button(member,"Skip intro").click();
+  await member.waitForFunction(() => document.querySelector("video")?.currentTime >= 20);
   member.once("dialog", dialog => dialog.accept("0, 35, 150"));
   await button(member,"Skip times").click();
   await button(member,"Skip intro").click();
@@ -293,6 +310,11 @@ try {
   const seconds = Math.floor(cast.at + 10);
   const expectedTime = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2,"0");
   await member.locator(".cast-dialog p").filter({hasText:expectedTime+" / "}).waitFor();
+  await member.evaluate(() => { window.castFixture.at = 151; });
+  await member.locator('[data-do="cast-skip"]').click();
+  await member.waitForFunction(() => window.castFixture.at === 160);
+  await member.evaluate(at => { window.castFixture.at = at; }, cast.at + 10);
+  await member.locator(".cast-dialog p").filter({hasText:expectedTime+" / "}).waitFor();
   await stopCast();
   assert.equal(await member.evaluate(() => window.castFixture.stopped),true);
   assert.equal((await fetch(cast.contentId)).status,404);
@@ -305,6 +327,20 @@ try {
   await member.waitForFunction(() => !document.querySelector(".cast-dialog video").paused);
   await stopCast();
   console.log("TV media keys, Cast and AirPlay with simulated receivers passed");
+  await member.locator("video").evaluate(v => { v.pause(); v.currentTime = 151; });
+  await button(member,"Skip credits").waitFor();
+  await member.locator(".player").focus();
+  await member.keyboard.press("ArrowUp");
+  await member.waitForSelector("[data-do=skip-marker]:focus");
+  await member.keyboard.press("Enter");
+  await member.waitForFunction(() => document.querySelector("video")?.currentTime === 160);
+  await member.locator("video").evaluate(v => { v.currentTime = 170; });
+  await member.waitForFunction(() => !document.querySelector("video").seeking);
+  assert.equal(await member.locator(".player-card").isVisible(),false);
+  assert.equal(await member.locator(".player-skip").isVisible(),false);
+  await member.locator("video").evaluate(v => { v.currentTime = 176; });
+  await button(member,"Watch credits").click();
+  console.log("Automatic recap, intro, credit ranges, next episode and manual overrides passed");
   await member.keyboard.press("Escape");
   await member.waitForFunction(() => !document.querySelector("video"));
   console.log("Mobile search, episode selection, fallback and resume passed");

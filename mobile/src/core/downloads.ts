@@ -1,3 +1,4 @@
+import type { Segment } from "#web/player/segments";
 import type { TitleSummary, WatchStream } from "#shared/types";
 
 export interface Video {
@@ -19,6 +20,7 @@ export interface DownloadRow {
   // Downloads from the first version had no profile or title identifiers.
   video?: Video;
   source?: number;
+  segments?: Segment[];
   state: "finding" | "active" | "pausing" | "paused" | "failed" | "ready";
   bytes: number;
   total: number;

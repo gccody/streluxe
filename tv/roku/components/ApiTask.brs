@@ -23,7 +23,9 @@ sub fetch()
     end if
     result = { status: 0, data: invalid, token: "" }
     if started
-        msg = wait(45000, port)
+        deadline = 45000
+        if req.action = "segments" then deadline = 7000
+        msg = wait(deadline, port)
         if type(msg) = "roUrlEvent"
             result.status = msg.getResponseCode()
             if result.status = 200

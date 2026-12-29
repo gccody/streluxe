@@ -10,7 +10,8 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PlayerView, supportsPictureInPicture, type PlayerRef } from "streluxe-player";
 import type { TitleDetail, TitleSummary } from "#shared/types";
-import { episodeKey, prepareNext, skipPoint } from "#web/player/episodes";
+import { useSegments } from "@/player/segments";
+import { episodeKey, prepareNext, skipState } from "#web/player/episodes";
 import { markers, setMarkers } from "#web/core/store";
 import { health } from "#web/player/health";
 import { explain, fetchTitle, loadedTitle } from "#web/core/api";
@@ -35,8 +36,6 @@ const AWAKE = 3500;
 /** Episodes that may follow each other untouched before we ask. */
 const UNATTENDED_LIMIT = 3;
 const episodeText = (episode: Episode): string => `Season ${episode.season}, Episode ${episode.episode}`;
-/** How long before the end the next episode is offered. */
-const lead = (duration: number): number => Math.min(40, Math.max(12, duration * 0.02));
 /** mpv plays every format a source may have, so none of them has to go last. */
 const anyFormat = { canPlayType: () => "probably" } as unknown as HTMLVideoElement;
 
@@ -118,7 +117,8 @@ function Player({ params }: { params: Params }) {
   const next = following();
   const markKey = episodeKey(request);
   const times = useStore(()=>markers(markKey));
-  const point = skipPoint(request,position,duration);
+  const segments = useSegments(request, phase === "ready" ? duration : 0, state.active);
+  const { point, offerNext } = skipState(request, position, duration, segments);
   const mark = (part:"start"|"end"|"credits") => {
     const value = {...(times ?? {start:0,end:0,credits:0}),[part]:Math.floor(position)};
     setMarkers(markKey,value);
@@ -251,7 +251,7 @@ function Player({ params }: { params: Params }) {
   const covered = phase === "finding" || phase === "loading" || phase === "offline" || phase === "failed";
   const controls = (awake || covered || phase === "ended") && !panel;
   const left = duration - position;
-  const card = phase === "ready" && next && !dismissed && duration > 0 && left <= lead(duration) ? next : null;
+  const card = phase === "ready" && next && !dismissed && offerNext ? next : null;
   const edges = { paddingLeft: Math.max(insets.left, PAD), paddingRight: Math.max(insets.right, PAD) };
   const ideas = phase === "ended" && !next && item ? similarTo(item, 4) : [];
 
@@ -335,7 +335,7 @@ function Player({ params }: { params: Params }) {
         </View>
       )}
 
-      {phase==="ready" && point && !panel && <View style={{position:"absolute",bottom:"25%",right:"6%"}}>
+      {phase === "ready" && point && !(offerNext && next) && !panel && <View style={{position:"absolute",bottom:"25%",right:"6%"}}>
         <Button small kind="primary" label={point.label} onPress={()=>player.seek(point.to)}/>
       </View>}
       {covered && (
