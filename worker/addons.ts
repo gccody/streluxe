@@ -1,5 +1,6 @@
-import { fetchWithTimeout, getJson, type HeaderMap } from "./http";
-import type { Candidate, Episode } from "./providers";
+import { archiveMovie, indexedArchive } from "./films";
+import { fetchWithTimeout, getJson, sleep, type HeaderMap } from "./http";
+import type { Candidate, CnoMetadata, Episode } from "./providers";
 
 export const ADDON_NAMES = {
   masoko: "WebStreamr Masoko",
@@ -47,6 +48,49 @@ interface Offer {
   name?: string;
   title?: string;
   behaviorHints?: { bingeGroup?: string; filename?: string };
+}
+
+// Most scrapers default to on. Request only the Internet Archive option.
+const sootioConfig = encodeURIComponent(JSON.stringify({
+  DebridServices: [{
+    provider: "httpstreaming", http4khdhub: false, httpHDHub4u: false, httpMoviesDrive: false,
+    httpMalluMv: false, httpCineDoze: false, httpVixSrc: false, httpAnimeFlix: false,
+    http111477: false, httpPixeldrain: false, httpMkvBase: false, httpMkvDrama: false,
+    httpVadapav: false, httpInternetArchive: true,
+  }],
+  DebridProvider: "httpstreaming",
+}));
+
+const archivePrefix = "https://sooti.info/resolve/httpstreaming/" + encodeURIComponent("https://archive.org/download/");
+
+export async function resolveSootio(meta: CnoMetadata, provider: string): Promise<Candidate[]> {
+  const { title, year, runtime } = meta;
+  if (typeof title !== "string" || !title.trim() || !year || !Number.isInteger(year) ||
+      !runtime || !Number.isFinite(runtime) || runtime <= 0) return [];
+  const url = "https://sooti.info/" + sootioConfig + "/stream/movie/" + meta.imdbId + ".json";
+  const search = (timeoutMs: number) => getJson<{ streams?: Offer[] }>(url, {}, { retries: 1, timeoutMs });
+  const start = Date.now();
+  let data = await search(8_000);
+  // A cold search can return empty after ~6s while Sootio finishes filling
+  // its cache. Allow one short recheck, leaving time for Archive metadata.
+  if (data?.streams?.length === 0 && Date.now() - start >= 5_000) {
+    await sleep(1_000);
+    data = await search(1_500);
+  }
+  if (!Array.isArray(data?.streams)) return [];
+  // Use only item IDs, never resolver redirects, filenames or supplied headers.
+  const items = new Set<string>();
+  for (const item of data.streams) {
+    if (item?.behaviorHints?.bingeGroup !== "internetarchive-streams" || typeof item.url !== "string") continue;
+    if (!item.url.startsWith(archivePrefix)) continue;
+    const id = item.url.slice(archivePrefix.length).match(/^(\w[\w.-]*)%2F[^/?#]+\.mp4$/)?.[1];
+    if (id && id !== indexedArchive(meta.id)) items.add(id);
+    if (items.size === 3) break;
+  }
+  const results = await Promise.allSettled([...items].map(id =>
+    archiveMovie(id, runtime, { source: "sootio", provider }, { title, year }),
+  ));
+  return results.flatMap(result => result.status === "fulfilled" ? result.value : []);
 }
 
 // These add-ons can include external links, subscription prompts and arbitrary

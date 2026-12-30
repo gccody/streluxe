@@ -144,6 +144,69 @@ test("Archive requires a public single MP4 with matching duration", async () => 
   expect(await resolveProvider("archive", 961, null)).toEqual([]);
 });
 
+test("Sootio uses the movie IMDb ID and checks only distinct, unindexed Archive items", async () => {
+  const ep = { season: 1, episode: 1 };
+  expect(providersForTitle({}, 961, ep)).not.toContain("sootio");
+  expect(providersForTitle({}, 961, null)).toContain("sootio");
+  const prefix = "https://sooti.info/resolve/httpstreaming/";
+  const offer = (id: string) => ({
+    url: prefix + encodeURIComponent("https://archive.org/download/" + id + "/video.mp4"),
+    behaviorHints: { bingeGroup: "internetarchive-streams", proxyHeaders: { request: { Cookie: "bad" } } },
+  });
+  const urls: string[] = [];
+  globalThis.fetch = (async input => {
+    const url = String(input);
+    urls.push(url);
+    if (url === "https://cno.to/api/movie/961") return Response.json({
+      id: 961, type: "movie", imdbId: "tt0017925", title: "The General", year: 1926, runtime: 75,
+    });
+    if (url.startsWith("https://sooti.info/")) return Response.json({ streams: [
+      null, { externalUrl: "https://example.org" }, offer("The_General_Buster_Keaton"),
+      { url: offer("other").url }, offer(".."), { ...offer("bad"), url: offer("bad").url.replace("archive.org", "archive.org.evil") },
+      offer("down"), offer("good"), offer("good"), offer("wrong"), offer("over-limit"),
+    ] });
+    if (url.endsWith("/down")) return new Response(null, { status: 404 });
+    return Response.json({
+      metadata: { title: "The General (1926)", date: url.endsWith("/wrong") ? "1950" : "1926-12-31", mediatype: "movies" },
+      files: [{ name: "Film #1.mp4", height: "720", length: "4500" }],
+    });
+  }) as typeof fetch;
+  expect(await resolveProvider("sootio", 961, ep)).toEqual([]);
+  expect(urls).toHaveLength(0);
+  const streams = await resolveProvider("sootio", 961, null);
+  expect(urls[1]).toEndWith("/stream/movie/tt0017925.json");
+  expect(decodeURIComponent(urls[1]!)).toContain('"httpInternetArchive":true');
+  expect(urls.slice(2)).toEqual(["down", "good", "wrong"].map(id => "https://archive.org/metadata/" + id));
+  expect(streams).toMatchObject([{
+    source: "sootio", provider: "Sootio HTTP", label: "Internet Archive · good", formatHint: "mp4", hintQuality: 720,
+    url: "https://archive.org/download/good/Film%20%231.mp4",
+  }]);
+  expect(streams[0]?.headers.Cookie).toBeUndefined();
+  globalThis.fetch = (async () => new Response("no real file", {
+    status: 206, headers: { "Content-Range": "bytes 0-11/1000000" },
+  })) as typeof fetch;
+  await expect(probeCandidate(streams[0]!)).rejects.toThrow("not an MP4");
+});
+
+test("Sootio rejects titles with mismatched metadata, private files and clips", async () => {
+  const meta = { id: 19, type: "movie", imdbId: "tt0017136", title: "Metropolis", year: 1927, runtime: 148 };
+  const offer = {
+    url: "https://sooti.info/resolve/httpstreaming/" + encodeURIComponent("https://archive.org/download/test/movie.mp4"),
+    behaviorHints: { bingeGroup: "internetarchive-streams" },
+  };
+  const file = { name: "movie.mp4", height: "720", length: "8900" };
+  const metadata = { title: meta.title, year: "1927", mediatype: "movies" };
+  for (const item of [
+    { metadata: { ...metadata, title: "Berlin: Symphony of a Metropolis" }, files: [file] },
+    { metadata: { ...metadata, "access-restricted-item": "true" }, files: [file] },
+    { metadata, files: [{ ...file, private: "true" }, { ...file, length: "600" }] },
+  ]) {
+    globalThis.fetch = (async input => Response.json(String(input).includes("cno.to/") ? meta :
+      String(input).includes("sooti.info/") ? { streams: [offer] } : item)) as typeof fetch;
+    expect(await resolveProvider("sootio", 19, null)).toEqual([]);
+  }
+});
+
 test("Blender chooses the highest video in the official channel on its own host", async () => {
   const fileUrl = "https://video.blender.org/object-storage/web_videos/abc-1080.mp4";
   const channel = { name: "blender_open_movies" };

@@ -69,21 +69,49 @@ export async function resolveFilm(source: FilmProvider, id: number, provider: st
   }
 
   if (!film.archive || !film.minutes) return [];
+  return archiveMovie(film.archive, film.minutes, base);
+}
+
+export function indexedArchive(id: number) {
+  return films[id]?.archive;
+}
+
+function words(title: string) {
+  return title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+export async function archiveMovie(
+  id: string, minutes: number, base: Pick<Candidate, "source" | "provider">,
+  expected?: { title: string; year: number },
+): Promise<Candidate[]> {
   const item = await getJson<{
     is_dark?: boolean;
-    metadata?: { "access-restricted-item"?: string };
+    metadata?: { "access-restricted-item"?: string; title?: string; year?: string; date?: string; mediatype?: string };
     files?: { name: string; height: string; length: string; private?: string }[];
-  }>("https://archive.org/metadata/" + film.archive, headers, options);
+  }>("https://archive.org/metadata/" + id, headers, options);
   if (item.is_dark || item.metadata?.["access-restricted-item"] || !Array.isArray(item.files)) return [];
+  // Unlike the indexed items, Sootio search results can be unrelated
+  // movies with similar names or different adaptations of the same story.
+  if (expected) {
+    const meta = item.metadata;
+    if (meta?.mediatype !== "movies" || typeof meta.title !== "string" ||
+        String(meta.year ?? meta.date).slice(0, 4) !== String(expected.year)) return [];
+    const title = words(expected.title);
+    const actual = words(meta.title);
+    if (!title || (actual !== title && actual !== title + " " + expected.year &&
+        actual !== title + " " + expected.year + " english titles")) return [];
+  }
   // Reject split reels, clips and extras. Filenames sometimes advertise the
   // resolution of the original even when the MP4 derivative is much smaller.
-  const seconds = film.minutes * 60;
+  const seconds = minutes * 60;
+  const tolerance = expected ? 0.1 : 0.2;
   const best = item.files.filter(file => file && !file.private &&
     /^[^/\\]+\.mp4$/i.test(file.name) && Number(file.height) > 0 &&
-    Number(file.length) >= seconds * 0.8 && Number(file.length) <= seconds * 1.2
+    Math.abs(Number(file.length) - seconds) <= seconds * tolerance
   ).sort((a, b) => Number(b.height) - Number(a.height))[0];
   return best ? [{
-    ...base, label: film.archive, formatHint: "mp4", hintQuality: Number(best.height),
-    url: `https://archive.org/download/${film.archive}/${encodeURIComponent(best.name)}`,
+    ...base, headers, label: expected ? "Internet Archive · " + id : id,
+    formatHint: "mp4", hintQuality: Number(best.height),
+    url: `https://archive.org/download/${id}/${encodeURIComponent(best.name)}`,
   }] : [];
 }

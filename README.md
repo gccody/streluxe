@@ -63,10 +63,11 @@ Automatic playback favors compatible streams. Enable **Prefer highest quality** 
 - **All source types**:
   - 9 built-in embed providers: `cno`, `mapple`, `punkflix`, `vidrock`, `vidrift`, `braflix`,
     `cinemaos`, `vixsrc`, `vidsrcbuzz`
-  - 5 third-party add-on/direct providers documented under [additional third-party sources](docs/stream-sources.md#additional-third-party-sources):
+  - 6 third-party add-on/direct providers documented under [additional third-party sources](docs/stream-sources.md#additional-third-party-sources):
     `masoko` (WebStreamr Masoko: AllMovieLand, FilmiZip/AbStream, RapidVid with optional English audio, Vidara/Vidsonic German),
     `fenixflix` (Portuguese dubbed/subtitled movies and episodes, including Atlas 4K movies), `kydra` (Kratos MP4, Poseidon/Atena HLS),
-    `plavio` (MultiMovies, CineJoy · Nebula, MoviesBazar, FrameXTV 4K movies and 4KHDHub HEVC episodes) and `cinejoy` (Solara direct by IMDb ID)
+    `plavio` (MultiMovies, CineJoy · Nebula, MoviesBazar, FrameXTV 4K movies and 4KHDHub HEVC episodes),
+    `cinejoy` (Solara direct by IMDb ID) and `sootio` (additional Internet Archive movies found by IMDb ID)
   - 3 indexed film providers, `commons`, `archive` and `blender`, queried only for matching TMDB movie IDs
   - 3 optional [browser providers](docs/stream-sources.md#optional-browser-providers) available with a separate Chromium resolver, `vidcore`, `vidnest` and `viduki`
   - Site backends: Ployan (`fmoviess`, `soap2dayhd`, `123moviesfree`, `yesmovies`) and `goojara`
@@ -148,7 +149,7 @@ See [playback targets and troubleshooting](docs/playback.md) for the thresholds 
 | Serverless platform | Cloudflare Workers + Static Assets + D1 + Cache API |
 | Frontend | React 19 + TypeScript + hand-written CSS + hls.js |
 | Metadata | TMDB API v3/v4 (optional; demo fallback built in) |
-| Stream sources | 17 default providers + 3 optional browser providers + Ployan/Goojara + index/M3U/static/HTML lists |
+| Stream sources | 18 default providers + 3 optional browser providers + Ployan/Goojara + index/M3U/static/HTML lists |
 | Local dev tooling | Wrangler |
 
 ## Quick start

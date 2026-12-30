@@ -692,7 +692,7 @@ documented as reference presets unless noted below.
 
 ## Additional third-party sources
 
-Checked locally on 2026-12-26. These providers run in the Worker by default, with
+These providers run in the Worker by default, with
 no separate browser service or API key. The provider count includes Masoko once
 because a single lookup returns multiple hosts.
 
@@ -736,6 +736,34 @@ plays first. Host quotas can interrupt playback after a successful probe.
 
 These checks cover startup and short samples. They do not establish
 full-length playback, mastering quality or ongoing availability.
+
+### Sootio HTTP
+
+Select **Speed and source → Sootio HTTP** for additional Internet Archive
+movies. Sootio searches by IMDb ID and can find editions outside the local
+film index. It shares CineJoy's Cno metadata request. A slow, empty search
+gets one short retry because results can appear in Sootio's cache shortly
+after the first response.
+
+The Worker checks up to three distinct Archive items, skipping the item
+already indexed for that movie. It builds URLs from Archive metadata,
+ignores headers and redirects supplied by the add-on, and requires a
+public movie with a matching title, year and duration within 10% of the
+expected runtime. It probes the highest-resolution matching MP4 for a
+byte-range response and an MP4 file header before listing it.
+
+On December 30, 2026, local Worker range requests and FFmpeg sample decodes
+passed for eight streams across The Gold Rush (962), Metropolis (19),
+Charade (4808), Sherlock Jr. (992) and Night of the Living Dead (10331).
+Chromium played and sought through the first three in Streluxe. The
+1080p Metropolis edition with English intertitles has no audio track.
+
+No episode passed the playback checks. Sootio's 4KHDHub and CineDoze
+links returned 404, the 111477 relay timed out, and VixSrc returned 403.
+Pixeldrain allowed direct reads but rejected Worker requests with 403
+because hotlinking requires a premium account. WebStreamrMBG returned
+504 or empty stream lists for the tested movies and episodes. None of
+these routes were enabled.
 
 ### WebStreamr Masoko
 
@@ -928,8 +956,8 @@ titles. They do not add titles to the demo catalog.
 ### Reproducing the playback checks
 
 1. Apply the local migrations and run `bun run dev`. Check `/api/providers`
-   for `masoko`, `fenixflix`, `kydra`, `plavio`, `cinejoy`, `commons`, `archive`
-   and `blender` (17 default providers in all).
+   for `masoko`, `fenixflix`, `kydra`, `plavio`, `cinejoy`, `sootio`, `commons`,
+   `archive` and `blender` (18 default providers in all).
 2. Use `/api/watch/movie/27205?refresh=1` or
    `/api/watch/tv/1396?season=1&episode=1&refresh=1`. Substitute the other
    IDs above (for example 550, 603, 1399, 66732, 157336). Read the returned

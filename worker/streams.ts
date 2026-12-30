@@ -21,6 +21,7 @@ import type { Env } from "./env";
 import { absoluteUrl, fetchWithTimeout, type HeaderMap } from "./http";
 import { resolveListCandidates } from "./lists";
 import {
+  cnoMetadata,
   enabledProviders,
   englishRemux,
   formatFromUrl,
@@ -216,7 +217,7 @@ export async function probeCandidate(
 
   // Some add-on mirrors omit Content-Type or serve HTML and JSON errors at
   // video URLs. Require a seekable MP4 with an actual file type box.
-  const verifyMp4 = formatHint === "mp4" && (candidate.source === "kydra" || candidate.source === "fenixflix");
+  const verifyMp4 = formatHint === "mp4" && ["kydra", "fenixflix", "sootio"].includes(candidate.source);
   const atlas = candidate.source === "fenixflix" && new URL(candidate.url).hostname === ATLAS_HOST;
   const verifyMkv = (candidate.source === "plavio" && formatHint === "mkv") || (ep && englishRemux(candidate));
   const rangeEnd = verifyMkv ? 16383 : atlas ? 1023 : verifyMp4 ? 11 : 0;
@@ -403,9 +404,12 @@ async function collectAllCandidates(
   };
 
   const tasks: Promise<void>[] = [];
+  // Share one IMDb mapping between CineJoy and Sootio per title lookup.
+  let metadata: ReturnType<typeof cnoMetadata> | undefined;
+  const lookup = () => metadata ??= cnoMetadata(mediaType, tmdb);
   for (const provider of providersForTitle(env, tmdb, ep)) {
     tasks.push(
-      collect(provider, () => resolveProvider(provider, tmdb, ep, env)),
+      collect(provider, () => resolveProvider(provider, tmdb, ep, env, lookup)),
     );
   }
   if (title) {
@@ -1262,7 +1266,7 @@ export async function resolveWatch(
   let started = false;
   function offer(offers: Candidate[]) {
     if (!fast || started || early.length >= 2) return;
-    const candidate = offers.find(c => !["masoko", "fenixflix", "kydra", "plavio"].includes(c.source)
+    const candidate = offers.find(c => !["masoko", "fenixflix", "kydra", "plavio", "sootio"].includes(c.source)
       && ["hls", "mp4", "webm"].includes(guessFormat(c)));
     if (!candidate || probes.has(candidate.url)) return;
     const probe = probeCandidate(candidate, runtime);

@@ -1,4 +1,4 @@
-import { ADDON_NAMES, resolveAddon, type Addon } from "./addons";
+import { ADDON_NAMES, resolveAddon, resolveSootio, type Addon } from "./addons";
 import type { Env } from "./env";
 import { filmAvailable, resolveFilm, type FilmProvider } from "./films";
 import type { MediaType, StreamFormat } from "../shared/types";
@@ -44,6 +44,7 @@ export type ProviderId =
   | FilmProvider
   | Addon
   | "cinejoy"
+  | "sootio"
   | "cno"
   | "mapple"
   | "punkflix"
@@ -72,6 +73,7 @@ export const ALL_PROVIDERS: ProviderId[] = [
   "fenixflix",
   "kydra",
   "plavio",
+  "sootio",
   "commons",
   "archive",
   "blender",
@@ -82,6 +84,7 @@ export const ALL_PROVIDERS: ProviderId[] = [
 
 export const PROVIDER_NAMES: Record<ProviderId, string> = {
   cinejoy: "CineJoy",
+  sootio: "Sootio HTTP",
   cno: "Cno.to",
   mapple: "Mapple",
   punkflix: "Punkflix",
@@ -148,7 +151,7 @@ export function providersForTitle(env: BrowserConfig, tmdb: number, ep: Episode 
   return enabledProviders(env).filter(id =>
     id === "commons" || id === "archive" || id === "blender"
       ? !ep && filmAvailable(id, tmdb)
-      : true,
+      : id !== "sootio" || !ep,
   );
 }
 
@@ -157,6 +160,7 @@ export async function resolveProvider(
   tmdb: number,
   ep: Episode | null,
   env: BrowserConfig = {},
+  lookup = () => cnoMetadata(ep ? "tv" : "movie", tmdb),
 ): Promise<Candidate[]> {
   switch (provider) {
     case "masoko":
@@ -205,8 +209,13 @@ export async function resolveProvider(
         hintQuality,
       }];
     }
+    case "sootio": {
+      if (ep) return [];
+      const meta = await lookup();
+      return meta ? resolveSootio(meta, PROVIDER_NAMES.sootio) : [];
+    }
     case "cinejoy":
-      return resolveCineJoy(tmdb, ep);
+      return resolveCineJoy((await lookup())?.imdbId, ep);
     case "cno":
       return resolveCno(tmdb, ep);
     case "punkflix":
@@ -298,19 +307,31 @@ async function resolveVixsrc(tmdb: number, ep: Episode | null): Promise<Candidat
   }
 }
 
-export async function cnoImdbId(type: MediaType, tmdb: number) {
-  const meta = await getJson<{ id: number; type: string; imdbId?: string }>(
+export interface CnoMetadata {
+  id: number;
+  type: MediaType;
+  imdbId: string;
+  title?: string;
+  year?: number;
+  runtime?: number;
+}
+
+export async function cnoMetadata(type: MediaType, tmdb: number) {
+  const meta = await getJson<CnoMetadata>(
     `https://cno.to/api/${type}/${tmdb}`, {}, { retries: 1, timeoutMs: 4_000 },
   );
   if (meta?.id !== tmdb || meta.type !== type || typeof meta.imdbId !== "string" ||
       !/^tt\d+$/.test(meta.imdbId)) return undefined;
-  return meta.imdbId;
+  return meta;
 }
 
-async function resolveCineJoy(tmdb: number, ep: Episode | null): Promise<Candidate[]> {
+export async function cnoImdbId(type: MediaType, tmdb: number) {
+  return (await cnoMetadata(type, tmdb))?.imdbId;
+}
+
+function resolveCineJoy(imdbId: string | undefined, ep: Episode | null): Candidate[] {
   // Solara addresses a series by its IMDb ID, then season and episode.
   const type = ep ? "tv" : "movie";
-  const imdbId = await cnoImdbId(type, tmdb);
   if (!imdbId) return [];
   const suffix = ep ? `/${ep.season}/${ep.episode}` : "";
   return [{
