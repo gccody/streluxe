@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A heading, a few words and buttons, for when there is nothing else to show.
+     "view" is {title, text, buttons}, see ButtonRow. -->
+<component name="Notice" extends="Group">
+    <interface>
+        <field id="view" type="assocarray" onChange="show"/>
+        <field id="selected" type="string" alias="row.selected" alwaysNotify="true"/>
+        <function name="takeFocus"/>
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/Model.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/core/Style.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/widgets/Notice.brs"/>
+    <children>
+        <Label id="title" color="0xFFFFFFFF"/>
+        <Label id="text" translation="[0,112]" width="860" wrap="true" lineSpacing="8" color="0xD2D2D2FF"/>
+        <ButtonRow id="row"/>
+    </children>
+</component>

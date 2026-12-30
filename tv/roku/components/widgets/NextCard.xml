@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Offers the next episode while the credits roll. "selected" gets "next" or "dismiss". -->
+<component name="NextCard" extends="Group">
+    <interface>
+        <!-- {season, episode} -->
+        <field id="next" type="assocarray" onChange="show"/>
+        <!-- Seconds until it starts by itself, or 0 when it waits for the viewer. -->
+        <field id="seconds" type="integer" onChange="countDown"/>
+        <field id="selected" type="string" alias="row.selected" alwaysNotify="true"/>
+        <function name="takeFocus"/>
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/Model.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/core/Style.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/widgets/NextCard.brs"/>
+    <children>
+        <Poster uri="pkg:/images/panel.9.png" width="640" height="244" blendColor="0x141414F2"/>
+        <Label id="heading" text="Next episode" translation="[36,28]" color="0xB4B4B4FF"/>
+        <Label id="countdown" translation="[304,28]" width="300" horizAlign="right" color="0xFFFFFFFF"/>
+        <Label id="name" translation="[36,66]" width="568" color="0xFFFFFFFF"/>
+        <ButtonRow id="row" translation="[36,136]"/>
+    </children>
+</component>

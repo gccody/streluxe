@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The outline of a page while it loads, gently pulsing. -->
+<component name="Skeleton" extends="Group">
+    <interface>
+        <field id="control" type="string" alias="pulse.control"/>
+    </interface>
+    <children>
+        <Group id="shapes">
+            <Poster uri="pkg:/images/panel.9.png" blendColor="0x262626FF" translation="[96,330]" width="560" height="140"/>
+            <Poster uri="pkg:/images/panel.9.png" blendColor="0x1E1E1EFF" translation="[96,502]" width="420" height="26"/>
+            <Poster uri="pkg:/images/panel.9.png" blendColor="0x1E1E1EFF" translation="[96,560]" width="840" height="26"/>
+            <Poster uri="pkg:/images/panel.9.png" blendColor="0x1E1E1EFF" translation="[96,602]" width="780" height="26"/>
+            <Poster uri="pkg:/images/panel.9.png" blendColor="0x1E1E1EFF" translation="[96,644]" width="540" height="26"/>
+            <Poster uri="pkg:/images/panel.9.png" blendColor="0x2C2C2CFF" translation="[96,716]" width="190" height="76"/>
+            <Poster uri="pkg:/images/panel.9.png" blendColor="0x262626FF" translation="[306,716]" width="240" height="76"/>
+            <Poster uri="pkg:/images/panel.9.png" blendColor="0x1E1E1EFF" translation="[96,856]" width="300" height="30"/>
+            <Rectangle color="0x1E1E1EFF" translation="[96,912]" width="334" height="168"/>
+            <Rectangle color="0x1E1E1EFF" translation="[475,912]" width="334" height="168"/>
+            <Rectangle color="0x1E1E1EFF" translation="[854,912]" width="334" height="168"/>
+            <Rectangle color="0x1E1E1EFF" translation="[1233,912]" width="334" height="168"/>
+            <Rectangle color="0x1E1E1EFF" translation="[1612,912]" width="308" height="168"/>
+        </Group>
+        <Animation id="pulse" duration="1.6" repeat="true" easeFunction="linear">
+            <FloatFieldInterpolator key="[0,0.5,1]" keyValue="[1,0.45,1]" fieldToInterp="shapes.opacity"/>
+        </Animation>
+    </children>
+</component>

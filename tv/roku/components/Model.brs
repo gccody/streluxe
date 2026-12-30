@@ -8,6 +8,14 @@ function numberOrZero(value as dynamic) as integer
     return 0
 end function
 
+' Any kind of number, fractions and milliseconds included.
+function amount(value as dynamic) as dynamic
+    for each kind in ["Integer", "roInt", "roInteger", "Float", "roFloat", "Double", "roDouble", "LongInteger", "roLongInteger"]
+        if type(value) = kind then return value
+    end for
+    return 0
+end function
+
 function origin(inputText as string) as string
     site = lcase(inputText.trim())
     parts = CreateObject("roRegex", "^https://([a-z0-9-]+(\.[a-z0-9-]+)*)(:[0-9]{1,5})?/?$", "").match(site)
@@ -42,27 +50,6 @@ function readSession(headers as object) as string
     return ""
 end function
 
-function shelves(data as object, query as string) as object
-    rows = data.rows
-    if query <> "" then rows = [{ title: "Results for " + query, items: data.results }]
-    result = []
-    if type(rows) <> "roArray" then return result
-    for each row in rows
-        if type(row) = "roAssociativeArray" and type(row.items) = "roArray"
-            items = []
-            for each item in row.items
-                if type(item) = "roAssociativeArray" and numberOrZero(item.id) > 0
-                    if (item.mediaType = "tv" or item.mediaType = "movie") and textOr(item.title) <> ""
-                        items.push(item)
-                    end if
-                end if
-            end for
-            if items.count() > 0 then result.push({title: textOr(row.title, "Browse"), items: items})
-        end if
-    end for
-    return result
-end function
-
 function availableSeasons(data as object, today as string) as object
     result = []
     if type(data.seasons) <> "roArray" then return result
@@ -84,22 +71,34 @@ function availableSeasons(data as object, today as string) as object
     return result
 end function
 
-function watchPath(title as object, season as integer, episode as integer, encoder as object) as string
-    path = "/api/watch/" + title.mediaType + "/" + title.id.toStr() + "?title=" + encoder.escape(title.title)
-    if textOr(title.year) <> "" then path += "&year=" + encoder.escape(title.year)
+function watchPath(title as object, season as integer, episode as integer, runtime = 0 as integer) as string
+    path = "/api/watch/" + title.mediaType + "/" + title.id.toStr() + "?title=" + title.title.encodeUriComponent()
+    if textOr(title.year) <> "" then path += "&year=" + title.year.encodeUriComponent()
+    if runtime > 0 then path += "&runtime=" + runtime.toStr()
     if title.mediaType = "tv" then path += "&season=" + season.toStr() + "&episode=" + episode.toStr()
     return path
 end function
 
-function playable(data as object) as object
-    result = []
+' The sources this player can show, the best one first. Dubbed ones, and HEVC on players that
+' can't decode it, only get their turn when nothing else works.
+function playable(data as object, hevc = true as boolean) as object
+    dubbed = CreateObject("roRegex", " · (Portuguese|German|Turkish|Hindi|Tamil|Telugu|Kannada)( / (English|Hindi))?$", "")
+    heavy = CreateObject("roRegex", "\b(hevc|h[. ]?265|x265)\b", "i")
+    ranked = [[], [], []]
     if type(data.streams) = "roArray"
         for each stream in data.streams
-            if type(stream) = "roAssociativeArray" and numberOrZero(stream.id) > 0
-                if stream.format = "hls" or stream.format = "mp4" then result.push(stream)
+            if type(stream) = "roAssociativeArray" and numberOrZero(stream.id) > 0 and (stream.format = "hls" or stream.format = "mp4")
+                rank = 0
+                if dubbed.isMatch(textOr(stream.label)) then rank = 1
+                if not hevc and stream.format = "mp4" and heavy.isMatch(textOr(stream.label)) then rank = 2
+                ranked[rank].push(stream)
             end if
         end for
     end if
+    result = []
+    for each group in ranked
+        result.append(group)
+    end for
     return result
 end function
 
@@ -191,6 +190,23 @@ function activeSegment(ranges as object, position as float, duration as float) a
     return invalid
 end function
 
+' Whether it's time for the next episode: once the final credits roll, or in the last moments
+' when nobody knows where they start.
+function offersNext(ranges as object, position as float, duration as float) as boolean
+    known = false
+    for each span in ranges
+        if span.kind = "credits"
+            known = true
+            if span.finish >= duration - 1 and position >= span.startAt then return true
+        end if
+    end for
+    if known then return false
+    lead = duration * 0.02
+    if lead < 12 then lead = 12
+    if lead > 40 then lead = 40
+    return duration - position <= lead
+end function
+
 function applyMarkers(ranges as object, manual as dynamic, duration as float) as object
     if type(manual) <> "roAssociativeArray" then return ranges
     result = []
@@ -208,4 +224,151 @@ function applyMarkers(ranges as object, manual as dynamic, duration as float) as
     end for
     if credits > 0 and credits < duration then result.push({kind: "credits", startAt: credits, finish: duration})
     return result
+end function
+
+' ---------- Wording, the same as on the website ----------
+
+function runtimeText(minutes as integer) as string
+    hours = minutes \ 60
+    rest = minutes mod 60
+    if hours = 0 then return rest.toStr() + "m"
+    if rest = 0 then return hours.toStr() + "h"
+    return hours.toStr() + "h " + rest.toStr() + "m"
+end function
+
+function timeLeft(position as dynamic, duration as dynamic) as string
+    minutes = cint((duration - position) / 60)
+    if minutes < 1 then minutes = 1
+    return runtimeText(minutes) + " left"
+end function
+
+function episodeCode(season as integer, episode as integer) as string
+    return "S" + season.toStr() + " E" + episode.toStr()
+end function
+
+function episodeText(season as integer, episode as integer) as string
+    return "Season " + season.toStr() + ", Episode " + episode.toStr()
+end function
+
+' "22:10" or "1:02:10".
+function clockText(seconds as dynamic) as string
+    whole = int(seconds)
+    text = right("0" + (whole mod 60).toStr(), 2)
+    if whole < 3600 then return (whole \ 60).toStr() + ":" + text
+    return (whole \ 3600).toStr() + ":" + right("0" + ((whole mod 3600) \ 60).toStr(), 2) + ":" + text
+end function
+
+function plural(count as integer, one as string) as string
+    if count = 1 then return "1 " + one
+    return count.toStr() + " " + one + "s"
+end function
+
+' "8.3", or nothing for a title without votes.
+function scoreText(vote as dynamic) as string
+    tenths = cint(amount(vote) * 10)
+    if tenths <= 0 then return ""
+    return (tenths \ 10).toStr() + "." + (tenths mod 10).toStr()
+end function
+
+' "2027-01-04" as "4 January 2027".
+function longDate(day as string) as string
+    names = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+    month = mid(day, 6, 2).toInt()
+    if len(day) < 10 or month < 1 or month > 12 then return ""
+    return mid(day, 9, 2).toInt().toStr() + " " + names[month - 1] + " " + left(day, 4)
+end function
+
+' The same day as "4 Jan", for a tile.
+function shortDate(day as string) as string
+    words = longDate(day).split(" ")
+    if words.count() < 3 then return "Upcoming"
+    return words[0] + " " + left(words[1], 3)
+end function
+
+function localDay() as string
+    now = CreateObject("roDateTime")
+    now.toLocalTime()
+    return left(now.toISOString(), 10)
+end function
+
+function joined(parts as object, separator as string) as string
+    text = ""
+    for each part in parts
+        if part <> ""
+            if text <> "" then text += separator
+            text += part
+        end if
+    end for
+    return text
+end function
+
+' ---------- Lettering ----------
+
+' Whether a text has nothing but plain characters: then it has as many bytes as characters.
+' Most have, and this is much quicker than going through one letter by letter.
+function isPlain(text as string) as boolean
+    bytes = CreateObject("roByteArray")
+    bytes.fromAsciiString(text)
+    return bytes.count() = len(text)
+end function
+
+' Capitals for poster lettering, accented letters included: ucase only knows A to Z.
+function capitals(text as string) as string
+    plain = ucase(text)
+    if isPlain(text) then return plain
+    result = ""
+    for i = 1 to len(plain)
+        glyph = mid(plain, i, 1)
+        code = asc(glyph)
+        if code >= 224 and code <= 254 and code <> 247
+            glyph = chr(code - 32)
+        else if code = 255
+            glyph = chr(376)
+        else if code >= 256 and code <= 382 and code <> 305 and code <> 312 and code <> 329
+            ' Capital and small letters alternate; the order flips in two stretches.
+            odd = code mod 2 = 1
+            if (code >= 313 and code <= 328) or code >= 377 then odd = not odd
+            if odd then glyph = chr(code - 1)
+        end if
+        result += glyph
+    end for
+    return result
+end function
+
+' A description as a single paragraph, the way a web page shows it.
+function paragraph(value as dynamic) as string
+    text = textOr(value)
+    if not isPlain(text) then text = withoutMarks(text)
+    for each code in [9, 10, 13, 8232, 8233]
+        text = text.replace(chr(code), " ")
+    end for
+    while text.instr("  ") >= 0
+        text = text.replace("  ", " ")
+    end while
+    return text.trim()
+end function
+
+' A text without the marks that are only there for a browser: where a word may break or mustn't,
+' and which way it runs. A Roku draws them as boxes.
+function withoutMarks(text as string) as string
+    for each stretch in [[173, 173], [8203, 8207], [8234, 8238], [8288, 8303], [65024, 65039], [65279, 65279]]
+        for code = stretch[0] to stretch[1]
+            text = text.replace(chr(code), "")
+        end for
+    end for
+    return text
+end function
+
+' Whether the channel's own fonts can draw a text. Anything else needs a system font.
+function fontCovers(text as string) as boolean
+    if isPlain(text) then return true
+    for i = 1 to len(text)
+        code = asc(mid(text, i, 1))
+        if not ((code >= 32 and code <= 126) or (code >= 160 and code <= 383 and code <> 173))
+            if not ((code >= 8211 and code <= 8230 and code <> 8213 and code <> 8214 and code <> 8215) or code = 8482 or code = 10)
+                if code < 536 or code > 539 then return false
+            end if
+        end if
+    end for
+    return true
 end function

@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Signing in with a phone, or with a sign-in key. args: {site, notice}. -->
+<component name="SignInScreen" extends="Screen">
+    <script type="text/brightscript" uri="pkg:/components/screens/SignInScreen.brs"/>
+    <children>
+        <Label id="wordmark" text="STRELUXE" translation="[96,34]" height="72" vertAlign="center" color="0xE50914FF"/>
+        <Label id="title" text="SIGN IN WITH&#10;YOUR PHONE" translation="[96,160]" width="900" wrap="true" lineSpacing="-16" color="0xFFFFFFFF"/>
+        <Group translation="[96,440]">
+            <Label id="number1" text="1" color="0xE50914FF"/>
+            <Label id="step1" text="Open the Streluxe app on your phone." translation="[52,0]" color="0xF2F2F2FF"/>
+            <Label id="number2" text="2" translation="[0,66]" color="0xE50914FF"/>
+            <Label id="step2" text="In Settings, choose Sign in a TV or browser." translation="[52,66]" color="0xF2F2F2FF"/>
+            <Label id="number3" text="3" translation="[0,132]" color="0xE50914FF"/>
+            <Label id="step3" text="Scan this code or type it in, then confirm." translation="[52,132]" color="0xF2F2F2FF"/>
+        </Group>
+        <Label id="status" translation="[96,732]" width="980" height="92" vertAlign="bottom" wrap="true" maxLines="2" color="0xFFFFFFFF"/>
+        <ButtonRow id="buttons" translation="[96,850]"/>
+        <Label id="site" translation="[96,968]" color="0x8C8C8CFF"/>
+        <Group id="pass" translation="[1244,130]" opacity="0">
+            <Poster uri="pkg:/images/panel.9.png" width="580" height="580"/>
+            <Poster id="qr" loadDisplayMode="scaleToFit"/>
+            <!-- Wider than the panel: a code of only wide letters must not be cut short. -->
+            <Label id="code" width="680" translation="[-50,622]" horizAlign="center" color="0xFFFFFFFF"/>
+            <Rectangle width="580" height="6" translation="[0,756]" color="0xFFFFFF2E"/>
+            <Rectangle id="bar" width="580" height="6" translation="[0,756]" color="0xE50914FF"/>
+            <Label id="clock" width="580" translation="[0,784]" horizAlign="center" color="0xA3A3A3FF"/>
+        </Group>
+        <Spinner id="spinner" translation="[1486,372]"/>
+        <Timer id="poll" duration="2.5"/>
+        <Timer id="tick" duration="1" repeat="true"/>
+    </children>
+</component>

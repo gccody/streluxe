@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The same card in a grid, which says in a field of its own whether it has the focus. The
+     items of a row have that field too, but there it stays false. -->
+<component name="GridCard" extends="TitleCard">
+    <interface>
+        <field id="gridHasFocus" type="boolean" value="true" onChange="followGrid"/>
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/widgets/GridCard.brs"/>
+</component>

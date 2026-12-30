@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A keyboard on the left, results on the right: titles, and above them the people whose name
+     fits. args: {}. -->
+<component name="SearchScreen" extends="Screen">
+    <script type="text/brightscript" uri="pkg:/components/screens/SearchScreen.brs"/>
+    <children>
+        <Label id="title" text="SEARCH" translation="[96,54]" height="90" vertAlign="center" color="0xFFFFFFFF"/>
+        <DynamicMiniKeyboard id="keyboard" translation="[96,176]"/>
+        <Group id="recent" translation="[96,700]" visible="false">
+            <Label id="recentTitle" text="Recent searches" color="0xA3A3A3FF"/>
+            <Menu id="queries" translation="[0,48]" itemSpacing="[0,2]" numRows="4"/>
+        </Group>
+        <Group id="results">
+            <Label id="heading" height="50" vertAlign="center" color="0xFFFFFFFF"/>
+            <Label id="facts" height="50" vertAlign="center" color="0xC8C8C8FF"/>
+            <Spinner id="spinner" scale="[0.42,0.42]"/>
+            <ButtonRow id="people" translation="[0,68]" visible="false"/>
+            <CardGrid id="grid" numColumns="5" translation="[-8,66]"/>
+            <Label id="nothing" translation="[0,90]" width="900" wrap="true" lineSpacing="8" visible="false" color="0xA3A3A3FF"/>
+        </Group>
+        <Timer id="pause"/>
+        <Timer id="artTimer" duration="0.42"/>
+    </children>
+</component>

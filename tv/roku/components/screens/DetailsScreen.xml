@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Everything about one film or series. args: {title}, a TitleNode with at least a key. -->
+<component name="DetailsScreen" extends="Screen">
+    <script type="text/brightscript" uri="pkg:/components/screens/DetailsScreen.brs"/>
+    <children>
+        <Group id="sheet">
+            <Group id="upper" translation="[96,560]">
+                <TitleInfo id="info" lines="4"/>
+                <LayoutGroup id="credits" itemSpacings="[8]" opacity="0"/>
+            </Group>
+            <Group id="progress" translation="[96,744]" visible="false">
+                <Rectangle width="420" height="6" color="0xFFFFFF55"/>
+                <Rectangle id="bar" height="6" color="0xE50914FF"/>
+                <Label id="rest" translation="[444,-17]" height="40" vertAlign="center" color="0xD2D2D2FF"/>
+            </Group>
+            <Label id="remark" translation="[96,722]" width="1300" color="0xFFFFFFFF"/>
+            <ButtonRow id="buttons" translation="[96,790]"/>
+        </Group>
+        <Label id="heading" translation="[96,64]" width="1700" opacity="0" color="0xFFFFFFFF"/>
+        <!-- Both rows fit on the screen, so there is no need to scroll. -->
+        <CardRows id="rows" translation="[0,926]" opacity="0" numRows="2" vertFocusAnimationStyle="floatingFocus"/>
+    </children>
+</component>
