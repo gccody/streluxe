@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What a list shows: its rows, or the items themselves. -->
+<component name="ListNode" extends="ContentNode">
+    <interface>
+        <!-- The item that has most of the focus. The items set it, see widgets/Focus.brs. -->
+        <field id="nearest" type="node" alwaysNotify="true"/>
+    </interface>
+</component>

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Plays a film or an episode, and the ones after it.
+     args: {title, season, episode, fresh}. Season and episode are 0 for "wherever I am". -->
+<component name="PlayerScreen" extends="Screen">
+    <interface>
+        <!-- A voice command; see StreluxeScene.xml. -->
+        <function name="obey"/>
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/screens/PlayerScreen.brs"/>
+    <children>
+        <Video id="video" width="1920" height="1080" visible="false" focusable="true" asyncStopSemantics="true" notificationInterval="0.5">
+            <!-- Inside the Video, so that it still gets the keys these leave alone, such as pause. -->
+            <ButtonRow id="skip" translation="[1560,884]" opacity="0" visible="false"/>
+            <NextCard id="card" translation="[1184,782]" opacity="0" visible="false"/>
+        </Video>
+        <!-- The same picture as the scene shows, in front of the video until that has begun. -->
+        <Group id="cover" opacity="0">
+            <Rectangle width="1920" height="1080" color="0x000000FF"/>
+            <Poster id="art" width="1920" height="1080" loadDisplayMode="scaleToZoom"/>
+            <Poster uri="pkg:/images/shade-full.png" width="1920" height="1080"/>
+        </Group>
+        <Group id="curtain">
+            <TitleInfo id="info" bare="true" translation="[96,620]"/>
+            <Label id="part" translation="[96,650]" width="1400" color="0xFFFFFFFF"/>
+            <Spinner id="spinner" translation="[96,738]" scale="[0.5,0.5]"/>
+            <Label id="status" translation="[166,738]" width="1400" height="48" vertAlign="center" color="0xD2D2D2FF"/>
+        </Group>
+        <Notice id="notice" translation="[96,500]" opacity="0" visible="false"/>
+        <!-- A source gets this long to start, or to go on after a stall. -->
+        <Timer id="watchdog" duration="22"/>
+        <Timer id="checkpoint" duration="15" repeat="true"/>
+        <!-- In case a video never says that it has stopped. -->
+        <Timer id="closing" duration="3"/>
+    </children>
+</component>

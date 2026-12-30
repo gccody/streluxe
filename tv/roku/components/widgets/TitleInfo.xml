@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A title's logo or lettering, its facts and what it is about. The origin is the line under
+     the lettering: that grows upwards from it, the rest goes below. -->
+<component name="TitleInfo" extends="Group">
+    <interface>
+        <field id="title" type="node" alwaysNotify="true" onChange="show"/>
+        <!-- Smaller lettering, for the strip above the rows. -->
+        <field id="compact" type="boolean" value="false" onChange="arrange"/>
+        <!-- A logo may still turn up for the title: its lettering waits a moment for that. Set before "title". -->
+        <field id="expectLogo" type="boolean" value="false"/>
+        <!-- Only the logo or the lettering. -->
+        <field id="bare" type="boolean" value="false" onChange="arrange"/>
+        <field id="lines" type="integer" value="3" onChange="arrange"/>
+        <!-- How far below the origin the text ends. -->
+        <field id="depth" type="float"/>
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/Model.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/core/Api.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/core/Style.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/widgets/TitleInfo.brs"/>
+    <children>
+        <Label id="lettering" width="900" height="260" translation="[0,-260]" vertAlign="bottom" wrap="true" maxLines="3" ellipsizeOnBoundary="true" lineSpacing="-14" color="0xFFFFFFFF"/>
+        <Poster id="logo" opacity="0"/>
+        <LayoutGroup id="meta" layoutDirection="horiz" vertAlignment="center" translation="[0,44]">
+            <Label id="rank" color="0xFFFFFFFF"/>
+            <Label id="star" color="0xFFFFFFFF"/>
+            <Label id="score" color="0xFFFFFFFF"/>
+            <Label id="facts" color="0xE0E0E0FF"/>
+        </LayoutGroup>
+        <Timer id="patience" duration="1"/>
+        <Label id="overview" width="820" translation="[0,80]" wrap="true" ellipsizeOnBoundary="true" lineSpacing="6" color="0xE0E0E0FF"/>
+    </children>
+</component>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Rows of cards, each as tall as its kind of card. Runs edge to edge: the first card of a
+     row lines up with the safe area and the ones before it slide out of the picture. -->
+<component name="CardRows" extends="RowList">
+    <interface>
+        <!-- The card with the focus, or with most of it while it moves. -->
+        <field id="focused" type="node"/>
+        <function name="load"/>
+        <function name="cardAt"/>
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/core/Style.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/Model.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/widgets/CardShape.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/widgets/Focus.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/widgets/CardRows.brs"/>
+</component>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Seasons on the left, their episodes on the right.
+     args: {title, seasons: [{season, episodes, name, year}], season, episode}. -->
+<component name="EpisodesScreen" extends="Screen">
+    <script type="text/brightscript" uri="pkg:/components/screens/EpisodesScreen.brs"/>
+    <children>
+        <Label id="heading" translation="[96,54]" width="1700" height="90" vertAlign="center" color="0xFFFFFFFF"/>
+        <Menu id="seasons" translation="[96,250]" itemSize="[420,72]" numRows="9"/>
+        <Label id="about" translation="[584,180]" width="1240" height="44" ellipsizeOnBoundary="true" vertAlign="center" color="0xD2D2D2FF"/>
+        <CardGrid id="episodes" translation="[576,242]" itemComponentName="EpisodeTile" numColumns="5" numRows="4" itemSize="[240,164]" itemSpacing="[12,18]" vertFocusAnimationStyle="floatingFocus" opacity="0"/>
+        <Timer id="pause" duration="0.28"/>
+    </children>
+</component>

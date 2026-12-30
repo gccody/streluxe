@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A question for the data thread. The answer arrives in "response"; content trees come along as nodes. -->
+<component name="ApiRequest" extends="Node">
+    <interface>
+        <field id="serial" type="integer"/>
+        <field id="content" type="node"/>
+        <field id="featured" type="node"/>
+        <field id="response" type="assocarray" alwaysNotify="true"/>
+    </interface>
+</component>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Cards below each other, posters unless told otherwise. The row with the focus stays at the top. -->
+<component name="CardGrid" extends="MarkupGrid">
+    <interface>
+        <!-- The card with the focus, or with most of it while it moves. -->
+        <field id="focused" type="node"/>
+        <function name="load"/>
+        <function name="cardAt"/>
+        <function name="placeIn"/>
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/widgets/CardShape.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/widgets/Focus.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/widgets/CardGrid.brs"/>
+</component>

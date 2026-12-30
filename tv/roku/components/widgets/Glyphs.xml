@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Has the letters of the channel's fonts drawn before they are needed. A Roku does that the
+     first time one shows up in a size, and everything stands still meanwhile: 8 ms for each,
+     which adds up to a third of a second when a page opens. It only happens for text that is
+     really on the screen, so this one is: in black, and too faint for anybody to see. -->
+<component name="Glyphs" extends="Group">
+    <interface>
+        <!-- "rush" is for the start, when nothing else moves that could falter. "pause" stops it,
+             and "wait" goes on whenever nobody has pressed a key for a moment. -->
+        <field id="pace" type="string" value="rush" onChange="changePace"/>
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/Model.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/core/Style.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/widgets/Glyphs.brs"/>
+    <children>
+        <Group id="sheets"/>
+        <Timer id="next" duration="0.02"/>
+    </children>
+</component>

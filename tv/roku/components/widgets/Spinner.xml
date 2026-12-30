@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Turns while it is visible. 96 pixels across; scale it for other sizes. -->
+<component name="Spinner" extends="Group">
+    <interface>
+        <field id="turning" type="boolean" value="false" onChange="turn"/>
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/widgets/Spinner.brs"/>
+    <children>
+        <Poster id="arc" uri="pkg:/images/spinner.png" width="96" height="96" scaleRotateCenter="[48,48]" visible="false"/>
+        <Animation id="turner" duration="0.9" repeat="true" easeFunction="linear">
+            <FloatFieldInterpolator key="[0,1]" keyValue="[0,-6.28318]" fieldToInterp="arc.rotation"/>
+        </Animation>
+    </children>
+</component>

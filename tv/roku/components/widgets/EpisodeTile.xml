@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An episode by its number: there are no names or pictures of episodes to show. -->
+<component name="EpisodeTile" extends="Group">
+    <interface>
+        <field id="itemContent" type="node" onChange="fill"/>
+        <field id="focusPercent" type="float" onChange="highlight"/>
+        <field id="gridHasFocus" type="boolean" value="true" onChange="highlight"/>
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/core/Style.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/Model.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/widgets/Focus.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/widgets/EpisodeTile.brs"/>
+    <children>
+        <Group id="tile" translation="[8,8]" scaleRotateCenter="[112,74]">
+            <Poster id="plate" uri="pkg:/images/panel.9.png" width="224" height="148"/>
+            <Label id="number" translation="[20,8]" height="84" vertAlign="center"/>
+            <Label id="mark" translation="[158,50]" width="48" height="48" horizAlign="center" vertAlign="center" color="0x46D369FF"/>
+            <Label id="note" translation="[20,94]" width="188" height="36" vertAlign="center"/>
+            <Rectangle id="track" translation="[20,132]" width="184" height="6" color="0xFFFFFF55"/>
+            <Rectangle id="bar" translation="[20,132]" height="6" color="0xE50914FF"/>
+        </Group>
+        <Poster id="ring" uri="pkg:/images/ring.9.png" width="240" height="164" opacity="0"/>
+    </children>
+</component>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Buttons side by side: [{id, text, icon}]. The first one is the main one. "selected" gets
+     the id of the button that was pressed. Left and right at the ends go to the parent. -->
+<component name="ButtonRow" extends="Group">
+    <interface>
+        <field id="buttons" type="array" onChange="build"/>
+        <field id="selected" type="string" alwaysNotify="true"/>
+        <field id="current" type="string" onChange="choose"/>
+        <field id="centered" type="boolean" value="false"/>
+        <field id="length" type="float"/>
+        <!-- How long it may get: buttons that don't fit are left out. 0 for any length. Set before "buttons". -->
+        <field id="room" type="float" value="0"/>
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/Model.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/core/Style.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/widgets/ButtonRow.brs"/>
+</component>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- When the channel can't go on without the viewer. args: {title, text, site, buttons}. -->
+<component name="MessageScreen" extends="Screen">
+    <script type="text/brightscript" uri="pkg:/components/screens/MessageScreen.brs"/>
+    <children>
+        <Label id="wordmark" text="STRELUXE" translation="[96,34]" height="72" vertAlign="center" color="0xE50914FF"/>
+        <Notice id="notice" translation="[96,380]"/>
+        <Label id="site" translation="[96,980]" color="0x8C8C8CFF"/>
+        <Spinner id="spinner" translation="[96,560]"/>
+    </children>
+</component>

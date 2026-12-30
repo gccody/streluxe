@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A short message at the bottom that goes away by itself. -->
+<component name="Toast" extends="Group">
+    <interface>
+        <field id="message" type="string" alwaysNotify="true" onChange="show"/>
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/Model.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/core/Style.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/widgets/Toast.brs"/>
+    <children>
+        <Group id="body" opacity="0" translation="[0,24]">
+            <Poster id="plate" uri="pkg:/images/panel.9.png" height="76" blendColor="0xF2F2F2FF"/>
+            <Label id="text" height="76" vertAlign="center" color="0x101010FF"/>
+        </Group>
+        <Timer id="timer" duration="3.2"/>
+    </children>
+</component>

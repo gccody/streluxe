@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A vertical list of choices: load() takes [{key, title, note, icon, chosen}]. -->
+<component name="Menu" extends="MarkupList">
+    <interface>
+        <!-- The line with the focus, or with most of it while it moves. -->
+        <field id="focused" type="node"/>
+        <function name="load"/>
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/widgets/Focus.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/widgets/Menu.brs"/>
+</component>

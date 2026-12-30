@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One film, series or person as a card shows it. The data thread fills it in, wording included. -->
+<component name="TitleNode" extends="ContentNode">
+    <interface>
+        <field id="key" type="string"/>
+        <field id="mediaType" type="string"/>
+        <field id="style" type="string"/>
+        <field id="overview" type="string"/>
+        <field id="posterPath" type="string"/>
+        <field id="backdropPath" type="string"/>
+        <field id="logoPath" type="string"/>
+        <field id="score" type="string"/>
+        <field id="facts" type="string"/>
+        <field id="rank" type="integer"/>
+        <field id="season" type="integer"/>
+        <field id="episode" type="integer"/>
+        <field id="code" type="string"/>
+        <field id="note" type="string"/>
+        <field id="progress" type="float"/>
+        <field id="playLabel" type="string"/>
+        <field id="saved" type="boolean"/>
+    </interface>
+</component>

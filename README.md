@@ -313,8 +313,9 @@ It supports browsing, search, episode selection and AVKit playback for HLS and M
 Apple TV and Roku share profile history with web and mobile. Both use child access when family controls are enabled.
 
 **Roku** has a [native SceneGraph channel](tv/roku/README.md). Run
-`tv/roku/tools/package.sh` to build a sideloadable ZIP. Sign in with a Streluxe key,
-browse Home or press ✱ to search, then select a movie or an episode to play.
+`tv/roku/tools/package.sh` to build a sideloadable ZIP. Sign in with your phone or a Streluxe
+key, browse the same rows as on the website or press ✱ to search, then select a movie or an
+episode to play.
 
 ## Browser tests
 

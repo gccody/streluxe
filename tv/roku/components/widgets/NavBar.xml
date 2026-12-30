@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The bar at the top. "active" is the page on show; "selected" gets the id of what was chosen. -->
+<component name="NavBar" extends="Group">
+    <interface>
+        <field id="active" type="string" onChange="paint"/>
+        <!-- Who is watching: {name, gel}. -->
+        <field id="profile" type="assocarray" alias="face.profile"/>
+        <!-- The item the focus is on. -->
+        <field id="current" type="string"/>
+        <field id="selected" type="string" alwaysNotify="true"/>
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/core/Style.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/Model.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/widgets/NavBar.brs"/>
+    <children>
+        <Label id="wordmark" text="STRELUXE" translation="[96,34]" height="72" vertAlign="center" color="0xE50914FF"/>
+        <Poster id="pill" uri="pkg:/images/pill.9.png" height="60" opacity="0"/>
+        <ProfileFace id="face" size="52" translation="[1772,44]"/>
+        <Poster id="ring" uri="pkg:/images/ring.9.png" width="68" height="68" translation="[1764,36]" visible="false"/>
+    </children>
+</component>

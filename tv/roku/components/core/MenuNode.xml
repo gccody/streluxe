@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A line of a menu, see MenuItem. "chosen" marks the one that is in use. -->
+<component name="MenuNode" extends="ContentNode">
+    <interface>
+        <field id="key" type="string"/>
+        <field id="icon" type="string"/>
+        <field id="note" type="string"/>
+        <field id="chosen" type="boolean"/>
+    </interface>
+</component>

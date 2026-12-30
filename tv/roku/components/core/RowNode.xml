@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<component name="RowNode" extends="ContentNode">
+    <interface>
+        <field id="rowId" type="string"/>
+        <field id="style" type="string"/>
+        <!-- Changes with anything the row shows, so that a list only takes in what is new. -->
+        <field id="mark" type="string"/>
+    </interface>
+</component>

@@ -11,37 +11,82 @@ Use a Roku with [developer mode enabled](https://developer.roku.com/dev/docs/dev
 you have it installed. You can switch back by sideloading its ZIP again.
 Sign out before switching channels on a shared Roku.
 
-From the repository root, with Bash, FFmpeg, zip and curl available, run
+From the repository root, with Bash, zip and curl available, run
 `tv/roku/tools/deploy.sh ROKU_IP`. Replace `ROKU_IP` with the TV's address.
 Enter the Roku developer password at the prompt. You can also run
 `tv/roku/tools/package.sh` and upload `tv/roku/out/streluxe.zip` using the TV's
-developer installer. Packaging uses the web app's icon and includes only the
-manifest, channel code and generated images.
+developer installer. The package has the manifest, the channel's code and the
+fonts and images in this directory, and nothing else.
 
 ## Watch
 
-1. Check the site shown on the sign-in screen. For a self-hosted instance,
-   select **Change site** and enter its HTTPS origin without a path.
-2. Select **Sign in with your phone**. In the mobile app, go to **Settings →
-   Sign in a TV or browser**. Scan or type the code and confirm within three minutes.
-   You can also select **Enter sign-in key** and enter your 43-character Streluxe key.
+1. Check the site shown at the bottom of the sign-in screen. For a self-hosted
+   instance, select **Change site** and enter its HTTPS origin without a path.
+2. In the mobile app, go to **Settings → Sign in a TV or browser**. Scan or type
+   the code on the TV and confirm within three minutes. You can also select
+   **Use a sign-in key** and enter your 43-character Streluxe key.
    Redeem an invitation on the website first. The channel keeps the site and
    session in the Roku registry. It does not save the sign-in key.
-3. Use the arrows to move between rows and titles. Press **OK** to play a movie
-   or choose a season and episode. Press **✱** to search. **Back** from the
-   catalog focuses the top menu. Choose **Home** to clear a search.
-4. Use the native playback controls to pause, seek and resume. When a skip button
-   appears, press **OK** to skip the section or **Down** to keep watching.
-   **Next episode** appears during final credits when available. **Back** closes
+3. Move with the arrows. **OK** opens a title, and in **Continue Watching** it
+   plays right away; there **✱** opens the title, for example to remove it from the
+   row. Anywhere else **✱** opens the search, which finds titles, people and genres.
+   **Play** on the remote plays whatever has the focus. **Back** returns to the top of
+   a page and then to the page before.
+4. Press **Up** at the top of a page for the navigation bar. It has Home, TV
+   Shows, Movies, My List, search and, behind your picture, the settings. The rows,
+   their order and the suggestions are the ones the website shows for your profile.
+5. Pause, seek and resume with the usual Roku controls. When **Skip intro** or
+   **Next episode** appears, press **OK** to use it or **Down** to leave it alone.
+   With a voice remote you can also say "skip intro" or "next". **Back** closes
    playback and requests revocation of the link. If the channel closes abruptly,
    a link can remain valid until replaced, signed out or expired (at most six hours).
-5. In **Account**, choose **Sign out** to revoke the session on the server.
-   **Forget session on this Roku** only clears local access and works offline.
+6. In the settings you can switch profile, turn off the automatic next episode,
+   prefer the highest quality over a fast start, and sign out. Signing out revokes
+   the session on the server if it can be reached, and clears it from the Roku.
 
 Playback supports MP4 and HLS with codecs your Roku can decode. The player tries
 the next compatible source on an error or after 22 seconds waiting for playback.
 Family accounts stay in child mode. Manage approved titles on the website.
-Choose a profile to share progress with web and mobile. Open Home to refresh Continue Watching and Watched. Downloads are only available on mobile.
+Progress, lists and searches are shared with web and mobile. The channel picks up what
+changed there when you return to Home, TV Shows, Movies or My List, and when the
+screensaver ends. Downloads are only available on mobile.
+
+## How it is built
+
+- `components/StreluxeScene` holds the artwork behind everything, the navigation
+  bar and a stack of screens. Screens tell it what should happen next.
+- `components/screens` has one component per screen, and `components/widgets` the
+  parts they share. `core/Style.brs` has the type, movement and sounds.
+  `widgets/Focus.brs` tells a screen which item is getting the focus while the
+  list still moves; the lists of Roku itself only say so afterwards.
+  `widgets/Glyphs` has the letters of all sizes of type drawn right after the start.
+- `components/core/ApiTask` is the only background thread. It makes every request,
+  keeps the account and the catalog in memory and builds the lists, so that the
+  thread that draws never waits. When the focus rests on a title for a moment, it
+  fetches what its page needs ahead of time. When something new came in by itself,
+  the screen on show asks again and replaces only the rows that changed.
+  `core/Catalog.brs` picks the rows by the same rules as `src/core/catalog.ts`.
+  Change them together.
+  `core/Png.brs` tells the title logos that are too dark for this background.
+- `components/Model.brs` has small functions without side effects that everything
+  else uses.
+- `tools/artwork.py` draws `fonts/` and `images/` from the web app's font, icons
+  and colors. Run it after changing one of those; packaging doesn't need it.
+
+A TV does a few things that a simulator doesn't show. Keep them in mind:
+
+- It stops for about 10 ms for every letter that appears in a size for the first
+  time. That is why there are only a few sizes, each with a name in `core/Style.brs`.
+- It draws nothing that is behind something opaque, not even ahead of time.
+- A label with a height leaves out every line that doesn't quite fit, whatever its
+  `maxLines` says.
+- It draws marks that a browser hides, such as a soft hyphen, as boxes. `letter()`
+  takes them out, and `paragraph()` does the same with line breaks in descriptions.
+- An observed field that holds a node also reports every change inside that node.
+  That is why requests travel in an associative array.
+- `roBitmap` stops the picture for a tenth of a second, whichever thread uses it.
+- Only the main thread and tasks can play sounds.
+- The items of a `RowList` see `rowListHasFocus`, those of a grid `gridHasFocus`.
 
 ## Validate
 
@@ -51,8 +96,11 @@ run the following commands. Neither tool is required to package the channel.
 ```sh
 (cd tv/roku && bsc --createPackage false --copyToStaging false)
 (cd tv/roku/tests && brs ../components/Model.brs ModelTest.brs)
+(cd tv/roku/tests && brs ../components/Model.brs ../components/core/Catalog.brs CatalogTest.brs)
+(cd tv/roku/tests && brs ../components/core/Png.brs PngTest.brs)
 ```
 
 On a TV, test sign-in, relaunch with a saved session, Home, search with a plus
-sign, movie playback, a series with upcoming episodes, pause and resume, Back
-and sign-out. Use a test account and a video you have permission to play.
+sign and for a person, movie playback, a series with upcoming episodes, the change
+to the next episode, pause and resume, Back and sign-out. Use a test account and a
+video you have permission to play.

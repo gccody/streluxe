@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home, TV Shows and Movies: a billboard above rows of titles. args: {page}. -->
+<component name="HomeScreen" extends="Screen">
+    <script type="text/brightscript" uri="pkg:/components/screens/HomeScreen.brs"/>
+    <children>
+        <Skeleton id="skeleton" opacity="0"/>
+        <Group id="billboard" opacity="0">
+            <Group id="slide">
+                <TitleInfo id="hero" translation="[96,470]"/>
+            </Group>
+            <ButtonRow id="buttons" translation="[96,716]"/>
+            <LayoutGroup id="dots" layoutDirection="horiz" horizAlignment="right" vertAlignment="center" itemSpacings="[12]" translation="[1824,754]"/>
+        </Group>
+        <TitleInfo id="panel" translation="[96,166]" compact="true" lines="3" opacity="0"/>
+        <CardRows id="rows" translation="[0,846]" opacity="0"/>
+        <!-- Beside the name of the row that has the focus. The copy of that name can't be seen, it
+             only keeps the place. -->
+        <LayoutGroup id="hint" layoutDirection="horiz" vertAlignment="center" itemSpacings="[30,10]" translation="[96,420]" opacity="0">
+            <Label id="beside" text="Continue Watching" opacity="0"/>
+            <Label id="star" color="0xB4B4B4FF"/>
+            <Label id="use" text="Details" color="0xB4B4B4FF"/>
+        </LayoutGroup>
+        <Notice id="trouble" visible="false" translation="[96,380]"/>
+        <Timer id="slideTimer" duration="10" repeat="true"/>
+        <Timer id="artTimer" duration="0.42"/>
+        <Timer id="swap" duration="0.16"/>
+    </children>
+</component>

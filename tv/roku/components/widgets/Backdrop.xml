@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The artwork behind every screen. Set "view" to {mode, path, next?}:
+     full    fills the picture, for one title
+     corner  smaller and to the top right, above rows
+     glow    only its colours, for lists and forms
+     The artwork dissolves into another one, and moves when the mode changes. "next" is the path
+     of what will probably follow, to have it ready. -->
+<component name="Backdrop" extends="Group">
+    <interface>
+        <field id="view" type="assocarray" alwaysNotify="true" onChange="restage"/>
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/Model.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/core/Api.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/core/Style.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/widgets/Backdrop.brs"/>
+    <children>
+        <Rectangle width="1920" height="1080" color="0x000000FF"/>
+        <Group id="stage" scaleRotateCenter="[1920,0]" opacity="0">
+            <Poster id="lower" width="1920" height="1080" loadDisplayMode="scaleToZoom" opacity="0"/>
+            <Poster id="upper" width="1920" height="1080" loadDisplayMode="scaleToZoom" opacity="0"/>
+            <Poster id="full" uri="pkg:/images/shade-full.png" width="1920" height="1080" opacity="0"/>
+            <Poster id="corner" uri="pkg:/images/shade-corner.png" width="1920" height="1080" opacity="0"/>
+        </Group>
+        <Group id="glow" opacity="0">
+            <Poster id="glowLower" width="1920" height="1080" loadDisplayMode="scaleToZoom" opacity="0"/>
+            <Poster id="glowUpper" width="1920" height="1080" loadDisplayMode="scaleToZoom" opacity="0"/>
+        </Group>
+        <Poster id="dusk" uri="pkg:/images/shade-full.png" width="1920" height="1080" opacity="0"/>
+        <Timer id="settled" duration="0.5"/>
+    </children>
+</component>

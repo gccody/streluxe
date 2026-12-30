@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The channel's only background thread. See ApiTask.brs. -->
+<component name="ApiTask" extends="Task">
+    <interface>
+        <!-- Set by the screens, through Api.brs: {node, serial, action, params}. The node with the
+             answer is inside, because a field that holds a node itself also reports whatever
+             changes in that node: every answer would ask again. -->
+        <field id="request" type="assocarray" alwaysNotify="true"/>
+        <field id="cancel" type="integer" alwaysNotify="true"/>
+        <!-- Set by the thread. -->
+        <field id="ready" type="boolean"/>
+        <field id="notice" type="string" alwaysNotify="true"/>
+        <field id="signedOut" type="boolean" alwaysNotify="true"/>
+        <!-- Something new came in by itself, such as a title added on a phone: {profiles}. -->
+        <field id="news" type="assocarray" alwaysNotify="true"/>
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/Model.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/core/Catalog.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/core/Nodes.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/core/Png.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/core/ApiTask.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/core/Account.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/core/Browse.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/core/Watch.brs"/>
+</component>

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What every screen has in common. The scene shows one at a time and keeps the ones below it. -->
+<component name="Screen" extends="Group">
+    <interface>
+        <!-- What to show; set once, before the screen is entered. -->
+        <field id="args" type="assocarray"/>
+        <!-- To the scene: {go: "open" | "play" | "back" | "toast" | ..., ...}. -->
+        <field id="say" type="assocarray" alwaysNotify="true"/>
+        <!-- The artwork behind the screen: {mode, path, next}, see Backdrop. -->
+        <field id="scenery" type="assocarray" alwaysNotify="true"/>
+        <!-- Whether the navigation bar belongs above the screen right now. -->
+        <field id="navigation" type="boolean" value="false"/>
+        <!-- The screen is on show and takes the focus. -->
+        <function name="enter"/>
+        <!-- Another screen covers it, or it's about to go. -->
+        <function name="leave"/>
+        <!-- What the data thread knows has changed while the screen is on show. -->
+        <function name="refresh"/>
+        <!-- Back was pressed. False when there is nothing to go back to inside the screen. -->
+        <function name="goBack"/>
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/Model.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/core/Api.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/core/Style.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/screens/Screen.brs"/>
+</component>

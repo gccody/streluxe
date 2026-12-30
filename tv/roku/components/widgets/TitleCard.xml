@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A title or a person in a row. Its content's "style" decides how it looks. -->
+<component name="TitleCard" extends="Group">
+    <interface>
+        <!-- Set by the RowList that shows it. -->
+        <field id="itemContent" type="node" onChange="fill"/>
+        <field id="focusPercent" type="float" onChange="highlight"/>
+        <field id="rowFocusPercent" type="float" value="1" onChange="highlight"/>
+        <field id="rowListHasFocus" type="boolean" value="true" onChange="highlight"/>
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/Model.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/core/Api.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/core/Style.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/widgets/CardShape.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/widgets/Focus.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/widgets/TitleCard.brs"/>
+    <children>
+        <!-- The rest is made when it's needed: a page has dozens of these to put together. -->
+        <Group id="card" scale="[0.94,0.94]">
+            <Rectangle id="plate" color="0x1C1C1CFF"/>
+            <Poster id="art" loadDisplayMode="scaleToZoom"/>
+        </Group>
+    </children>
+</component>

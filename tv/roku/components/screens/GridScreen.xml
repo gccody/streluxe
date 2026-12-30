@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A page of posters: My List (args: {page: "list"}), or what belongs to a person or a
+     collection (args: {key: "person:7"}). -->
+<component name="GridScreen" extends="Screen">
+    <script type="text/brightscript" uri="pkg:/components/screens/GridScreen.brs"/>
+    <children>
+        <Group id="body" opacity="0">
+            <Label id="heading" width="1400" height="90" vertAlign="center" translation="[96,140]" color="0xFFFFFFFF"/>
+            <Label id="count" width="300" height="90" vertAlign="center" horizAlign="right" translation="[1524,146]" color="0xA3A3A3FF"/>
+            <Label id="about" width="1500" wrap="true" maxLines="2" ellipsizeOnBoundary="true" lineSpacing="4" translation="[96,150]" visible="false" color="0xA3A3A3FF"/>
+            <Label id="name" translation="[96,240]" height="44" vertAlign="center" color="0xFFFFFFFF"/>
+            <Label id="facts" height="44" vertAlign="center" color="0xC8C8C8FF"/>
+            <CardGrid id="grid" numColumns="7" translation="[88,306]"/>
+        </Group>
+        <Notice id="notice" visible="false" translation="[96,380]"/>
+        <Spinner id="spinner" translation="[912,492]"/>
+        <Timer id="artTimer" duration="0.42"/>
+    </children>
+</component>

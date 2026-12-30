@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A profile the way the website shows it: an initial on a coloured gel. -->
+<component name="ProfileFace" extends="Group">
+    <interface>
+        <!-- {name, gel} -->
+        <field id="profile" type="assocarray" onChange="draw"/>
+        <field id="size" type="integer" value="240" onChange="draw"/>
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/Model.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/core/Style.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/widgets/ProfileFace.brs"/>
+    <children>
+        <Poster id="gel"/>
+        <Label id="initial" horizAlign="center" vertAlign="center" color="0x000000E0"/>
+    </children>
+</component>

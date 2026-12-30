@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Who is watching. args: {profiles: [{id, name, gel}], last}, where "last" gets the focus. -->
+<component name="ProfilesScreen" extends="Screen">
+    <script type="text/brightscript" uri="pkg:/components/screens/ProfilesScreen.brs"/>
+    <children>
+        <Label id="title" width="1920" height="120" translation="[0,236]" horizAlign="center" color="0xFFFFFFFF"/>
+        <Group id="people" translation="[0,430]"/>
+    </children>
+</component>
