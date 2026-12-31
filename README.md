@@ -58,10 +58,9 @@ Automatic playback favors compatible streams. Enable **Prefer highest quality** 
   season and episode for TV. The directory is cached for an hour. Only the selected file is
   downloaded. Availability and synchronization vary by release. Embedded tracks remain available
   if the lookup fails. Apply migration `0008_audio_languages.sql` before upgrading the Worker.
-- **Real playback from all configured sources** — cataloged list items in D1 play immediately
-  without waiting for a probe; provider and probed streams are refreshed in the background for the
-  next play. Titles not in the catalog are resolved on demand from the built-in providers and
-  sites. HLS uses hls.js whenever Media Source Extensions are available (with a native-HLS
+- **Real playback from all configured sources** — sources are looked up on demand when a title is
+  played, from the built-in providers, sites and configured lists, and the result is reused for
+  an hour. The first verified offer can start while slower sources are still being checked. HLS uses hls.js whenever Media Source Extensions are available (with a native-HLS
   fallback), direct MP4/MKV uses the browser `<video>` element, and if the top stream cannot be
   played by the browser (for example a 4K HEVC MKV in a browser without HEVC) the player
   automatically falls back down the quality-sorted list.
@@ -86,8 +85,8 @@ Automatic playback favors compatible streams. Enable **Prefer highest quality** 
   requirements. Direct files support Range requests (seeking).
 - **D1 metadata database** — resolved stream metadata (URL, headers, quality, format, size,
   bandwidth, timestamps), resolve state, list sources/items and scan status are stored in
-  Cloudflare D1. A Cron Trigger rescans every enabled list source every 6 hours, and resolved
-  streams are reused for 1 day (configurable) before refreshing in the background.
+  Cloudflare D1. List scans are reused for 1 hour, and so are resolved streams (configurable).
+  After that, the next play looks them up again.
 - **Search and browse** — live results while typing, by title or genre, and Movies and TV Shows
   pages with genre filters and sorting.
 - **Serverless by design** — no servers to manage; the Worker proxies TMDB and sources, hides all
@@ -387,18 +386,14 @@ starting another lookup. The browser records `streluxe:play-to-playing` in the P
 
 ### How playback resolution works
 
-1. **Instant catalog playback.** Before touching any network source, the Worker matches the
-   title against `list_items` already scanned into D1 and returns those streams immediately
-   (without probing) so playback can start right away. A fresh `resolve_state` row is returned
-   immediately as before; stale resolved rows are also served while they refresh.
-2. **Background check and provider refresh.** After the response is sent, the Worker queries the
-   built-in providers, Ployan sites, Goojara and the cached list items, probes the candidates to
-   check quality and dead links, and updates D1 and `resolve_state` for the next play. This runs
-   via `waitUntil` in a separate signed internal Worker invocation
-   (`POST /api/internal/probe`) when possible, with a local quality-prioritised fallback.
-3. **On-demand fallback.** If a title is neither in the catalog nor has any resolved rows, the
-   Worker resolves all sources concurrently as before. Sources have a 15-second budget (27 seconds for
-   browser providers). Full resolution checks up to 36 candidates remotely or 10 locally.
+1. **Cache.** Sources resolved for this title within the last hour (`resolve_state`) are returned
+   from D1 without touching the network. Older ones are never served while they refresh.
+2. **On-demand lookup.** Otherwise the Worker queries the built-in providers, Ployan sites, Goojara
+   and the list sources concurrently. Sources have a 15-second budget (27 seconds for browser
+   providers). List sources last scanned over an hour ago are scanned again first.
+3. **Probing.** Candidates are checked in a separate signed internal Worker invocation
+   (`POST /api/internal/probe`) when possible: up to 36 remotely, or 10 locally as a fallback.
+   With `fast=1`, the first verified offer is returned while the rest continues in `waitUntil`.
 4. During probing, HLS playlists are fetched and inspected for resolution/bandwidth
    (master variants), direct files are checked with a `Range: bytes=0-0` request (extension-less
    URLs that return an HLS content type are detected as HLS too). Previews shorter than 60% of
@@ -407,9 +402,9 @@ starting another lookup. The browser records `streluxe:play-to-playing` in the P
    height/bandwidth. The player considers language preferences, browser support, recent failures and
    available bandwidth hints. It automatically tries the next source on failure.
 6. Stream metadata (source, provider, label, quality, format, upstream URL, headers, size,
-   duration, bandwidth, dimensions) is saved in D1. Background refreshes upsert rows so stream
-   IDs already playing stay valid, and drop links that no longer work. Repeat watches within the
-   cache TTL reuse the saved metadata.
+   duration, bandwidth, dimensions) is saved in D1. A new lookup upserts rows so stream
+   IDs already playing stay valid. Links it no longer finds aren't offered again, and a later
+   lookup deletes them once they are a day old.
 7. The player requests `/api/stream/:id`. For HLS, the Worker proxies and rewrites master/media
    playlists (including `URI="..."` attributes for keys, maps and renditions); every variant,
    segment and key request is signed with HMAC and sent upstream with the stored headers.
@@ -458,12 +453,13 @@ curl -X POST http://localhost:8787/api/sources \
   -d '{"name":"some-site","type":"html","url":"https://example.com/videos","config":{"pages":["https://example.com/videos"],"item_selector":"a.card","item_attr":"href","title_selector":".title","follow":true,"media_selector":"video source[src]","media_attr":"src"}}'
 ```
 
-List items are rescanned every 6 hours by the Cron Trigger in `wrangler.jsonc` (and a new or
-updated source is scanned immediately in the background; `POST /api/sources/:id/refresh` forces a
-rescan) and stored in `list_scans`/`list_items`. Playback reads only the D1 catalog, never crawling
-a source synchronously. Titles match by normalized name and, for TV, by `S01E02`/`1x02` markers;
-quality is read from the filename/URL where possible. Each scan is bounded to 35 fetches per
-source to respect the Workers subrequest limit; very large indexes may need a refresh on demand.
+List items are stored in `list_scans`/`list_items` and reused for an hour. After that, the next
+lookup scans the source again. A new or updated source is scanned immediately in the background, and
+`POST /api/sources/:id/refresh` forces a rescan. Titles match by normalized name and, for TV, by `S01E02`/`1x02` markers;
+quality is read from the filename/URL where possible. To respect the Workers subrequest limit, scans during
+a lookup share 10 fetches and 15 seconds. One that runs out only adds to the saved items, and one that
+fails leaves them in use. An explicit refresh allows 35 fetches and replaces the items if it finishes, so
+use it for large indexes.
 
 ### D1 schema
 
@@ -482,18 +478,19 @@ source to respect the Workers subrequest limit; very large indexes may need a re
 ### Caching
 
 - TMDB `/api/home` — Edge Cache API, 10 minutes; `/api/search` 5 minutes; `/api/title` 1 hour.
-- Watch resolution — D1 `resolve_state`, default 1 day
+- Watch resolution — D1 `resolve_state`, default 1 hour
   (`STREAM_CACHE_TTL_SECONDS`, max 86400), empty results cached 5 minutes; `refresh=1` bypasses the cache.
+- List source scans — D1 `list_scans`, 1 hour.
 - Authenticated catalog and stream responses use `private, no-store`. Internal TMDB caching is separate.
 
 ## Cloudflare architecture
 
 - **Worker** (`worker/index.ts`) — API routing, region selection, edge caching, TMDB proxy,
-  source resolution, HLS rewriting, stream proxying and the scheduled list-source scan.
+  source resolution, HLS rewriting and stream proxying.
 - **Static Assets** (`dist/`) — prebuilt HTML, icons, fonts, and hashed CSS and ES modules in
   `static/`, which browsers may keep for good (`_headers`).
 - **D1** (`streluxe-db`) — accounts, sessions, viewer data, stream metadata, resolve state and list sources/items.
-- **Cron Trigger** (`0 */6 * * *`) — rescans every enabled list source into D1.
+- **Cron Trigger** (`0 */6 * * *`) — prunes expired sessions and old playback metrics.
 - **Cache API** (`caches.default`) — avoids re-fetching TMDB rows/searches/details.
 - **Secrets** — `TMDB_READ_TOKEN`/`TMDB_API_KEY`, optional `STREAM_PROXY_SECRET` and
   `ADMIN_TOKEN` via `wrangler secret put` (or `.dev.vars` locally).

@@ -100,6 +100,76 @@ test("an early verified offer plays while another provider is outstanding", asyn
   }
 });
 
+test("sources are looked up on demand, reused for an hour and never served stale", async () => {
+  const { db, env } = await database();
+  db.exec(`INSERT INTO list_sources(id,name,type,url,created_at,updated_at)
+    VALUES (1,'mine','m3u','https://list.test/vod.m3u',0,0)`);
+  const original = globalThis.fetch;
+  let version = "a", scans = 0, down = false;
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url === "https://list.test/vod.m3u" && !down) {
+      scans++;
+      return new Response(`#EXTM3U\n#EXTINF:-1,Test Film 1080p\nhttps://media.test/${version}.m3u8`);
+    }
+    if (url.startsWith("https://media.test/")) return new Response("#EXTM3U\n#EXTINF:3000,\nfilm.ts");
+    return new Response("", { status: 404 });
+  }) as typeof fetch;
+  const watch = (more = {}) => resolveWatch(env,
+    { mediaType:"movie", tmdb:99999998, ep:null, title:"Test Film", runtime:50, ...more });
+  const age = (seconds: number) => {
+    db.run("UPDATE resolve_state SET resolved_at=resolved_at-?1, expires_at=expires_at-?1", [seconds]);
+    db.run("UPDATE streams SET checked_at=checked_at-?1", [seconds]);
+    db.run("UPDATE list_scans SET scanned_at=scanned_at-?1", [seconds]);
+  };
+  const url = (id: number) => (db.query("SELECT url FROM streams WHERE id=?").get(id) as {url:string} | null)?.url;
+  try {
+    // The scheduled job leaves sources alone.
+    const tasks: Promise<unknown>[] = [];
+    await worker.scheduled({} as ScheduledController, env,
+      { waitUntil: (task: Promise<unknown>) => tasks.push(task) } as unknown as ExecutionContext);
+    await Promise.all(tasks);
+    expect(scans).toBe(0);
+
+    const first = await watch();
+    expect(first.cached).toBe(false);
+    expect(first.expiresAt - first.resolvedAt).toBe(3600);
+    expect(first.streams).toHaveLength(1);
+    expect(scans).toBe(1);
+
+    version = "b";
+    age(3500);
+    const again = await watch();
+    expect(again.cached).toBe(true);
+    expect(again.streams.map(s => s.id)).toEqual(first.streams.map(s => s.id));
+    expect(scans).toBe(1);
+
+    // Entries saved with the earlier one-day expiry follow the same rule.
+    age(200);
+    db.run("UPDATE resolve_state SET expires_at=resolved_at+86400");
+    expect((await watch({ snapshot:true })).streams).toEqual([]);
+    const next = await watch();
+    expect(next.cached).toBe(false);
+    expect(scans).toBe(2);
+    expect(next.streams.map(s => url(s.id))).toEqual(["https://media.test/b.m3u8"]);
+    expect((await watch()).streams).toEqual(next.streams);
+    // Someone may still be playing the replaced link.
+    expect(url(first.streams[0]!.id)).toBe("https://media.test/a.m3u8");
+
+    // A list that is down keeps offering its saved items.
+    age(86400);
+    down = true;
+    const offline = await watch();
+    expect(offline.cached).toBe(false);
+    expect(offline.streams.map(s => s.id)).toEqual(next.streams.map(s => s.id));
+    expect(offline.errors.some(e => e.source === "list:mine")).toBe(true);
+    expect(url(first.streams[0]!.id)).toBeUndefined();
+  } finally {
+    globalThis.fetch = original;
+    db.close();
+  }
+});
+
 test("automatic playback respects compatibility, bandwidth, history and quality override", () => {
   const high = {source:"high", label:"HEVC", format:"mp4",quality:2160,bandwidth:25e6} as WatchStream;
   const low = {source:"low", label:"HD",format:"hls",quality:720} as WatchStream;
@@ -297,8 +367,8 @@ test("cached sources are ranked for each client and caption files require title 
   const get = (path: string, session = cookie) => worker.fetch(new Request(new URL(path, origin),
     { headers: { Cookie: session } }), env, { waitUntil() {} } as unknown as ExecutionContext);
   db.exec(`INSERT INTO streams (media_key,media_type,tmdb_id,season,episode,source,provider,format,url,quality,audio_languages,checked_at,created_at,updated_at)
-    VALUES ('tv:42:2:3','tv',42,2,3,'first','One','mp4','https://fixture.test/a',2160,'["en"]',1,1,1),
-           ('tv:42:2:3','tv',42,2,3,'second','Two','hls','https://fixture.test/b',720,'["es"]',1,1,1)`);
+    VALUES ('tv:42:2:3','tv',42,2,3,'first','One','mp4','https://fixture.test/a',2160,'["en"]',unixepoch(),1,1),
+           ('tv:42:2:3','tv',42,2,3,'second','Two','hls','https://fixture.test/b',720,'["es"]',unixepoch(),1,1)`);
   const original = globalThis.fetch;
   const file = "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/4321";
   const calls: string[] = [];

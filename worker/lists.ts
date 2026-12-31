@@ -48,17 +48,23 @@ export interface ListSourceInput {
 }
 
 const VIDEO_EXTENSIONS = /\.(mp4|m4v|mkv|webm|mov|avi|ts|m3u8|m3u)(?:$|[?#])/i;
-const SCAN_TTL_SECONDS = 6 * 60 * 60;
+const SCAN_TTL_SECONDS = 60 * 60;
+const WATCH_SCAN_TIMEOUT_MS = 15_000;
 const WATCH_SCAN_FETCH_BUDGET = 10;
 const REFRESH_SCAN_FETCH_BUDGET = 35;
 
 interface ScanBudget {
   remaining: number;
+  /** Set once a scan had to stop early, so its items are incomplete. */
+  exhausted?: boolean;
 }
 
 function takeFetch(budget?: ScanBudget): boolean {
   if (!budget) return true;
-  if (budget.remaining <= 0) return false;
+  if (budget.remaining <= 0) {
+    budget.exhausted = true;
+    return false;
+  }
   budget.remaining--;
   return true;
 }
@@ -90,7 +96,7 @@ function safeConfig(raw: string): Record<string, unknown> {
 
 export async function listListSources(env: Env): Promise<ListSource[]> {
   const result = await env.DB.prepare(
-    `SELECT s.*, COALESCE(sc.item_count, 0) AS item_count, sc.scanned_at AS scanned_at,
+    `SELECT s.*, (SELECT COUNT(*) FROM list_items i WHERE i.source_id = s.id) AS item_count, sc.scanned_at AS scanned_at,
             sc.error AS scan_error
        FROM list_sources s
        LEFT JOIN list_scans sc ON sc.source_id = s.id
@@ -427,10 +433,11 @@ async function scanSource(source: SourceRow, budget?: ScanBudget): Promise<ScanI
   }
 }
 
-async function replaceItems(env: Env, sourceId: number, items: ScanItem[]): Promise<void> {
+async function saveItems(env: Env, sourceId: number, items: ScanItem[], complete: boolean): Promise<void> {
   const now = Math.floor(Date.now() / 1000);
   const statements = [
-    env.DB.prepare("DELETE FROM list_items WHERE source_id = ?").bind(sourceId),
+    // An incomplete scan only adds to what a complete one found.
+    ...(complete ? [env.DB.prepare("DELETE FROM list_items WHERE source_id = ?").bind(sourceId)] : []),
     env.DB.prepare(
       `INSERT INTO list_scans (source_id, scanned_at, item_count, error)
        VALUES (?, ?, ?, NULL)
@@ -462,7 +469,7 @@ export async function refreshListSource(
   const scanBudget = budget ?? { remaining: REFRESH_SCAN_FETCH_BUDGET };
   try {
     const items = await scanSource(source, scanBudget);
-    await replaceItems(env, source.id, items);
+    await saveItems(env, source.id, items, !scanBudget.exhausted);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     await env.DB.prepare(
@@ -487,47 +494,39 @@ async function readItems(env: Env, sourceId: number): Promise<ItemRow[]> {
   return result.results ?? [];
 }
 
-async function ensureScanned(
+/**
+ * Items of one source, scanned now if the last scan is over an hour old. A scan
+ * that fails or takes too long falls back to the items already saved.
+ */
+async function currentItems(
   env: Env,
   source: SourceRow,
-  budget?: ScanBudget,
-): Promise<ItemRow[]> {
-  const scan = await env.DB.prepare("SELECT * FROM list_scans WHERE source_id = ?")
+  budget: ScanBudget,
+): Promise<{ items: ItemRow[]; error?: string }> {
+  const scan = await env.DB.prepare("SELECT scanned_at FROM list_scans WHERE source_id = ?")
     .bind(source.id)
-    .first<{ scanned_at: number; item_count: number; error: string | null }>();
+    .first<{ scanned_at: number }>();
   const now = Math.floor(Date.now() / 1000);
   if (scan && now - scan.scanned_at < SCAN_TTL_SECONDS) {
-    return readItems(env, source.id);
+    return { items: await readItems(env, source.id) };
   }
-  return refreshListSource(env, source, budget);
-}
-
-export interface RefreshAllResult {
-  scanned: number;
-  failed: number;
-}
-
-/** Rescan every enabled list source. Used by the Cron Trigger and admin tools. */
-export async function refreshAllListSources(env: Env): Promise<RefreshAllResult> {
-  const result = await env.DB.prepare(
-    "SELECT * FROM list_sources WHERE enabled = 1 ORDER BY id",
-  ).all<SourceRow>();
-  const sources = result.results ?? [];
-  let scanned = 0;
-  let failed = 0;
-  for (const source of sources) {
-    try {
-      await refreshListSource(env, source, { remaining: REFRESH_SCAN_FETCH_BUDGET });
-      scanned++;
-    } catch (error) {
-      failed++;
-      console.error(
-        `scheduled scan failed for ${source.name}:`,
-        error instanceof Error ? error.message : String(error),
-      );
-    }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const items = await Promise.race([
+      refreshListSource(env, source, budget),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("timed out")), WATCH_SCAN_TIMEOUT_MS);
+      }),
+    ]);
+    return { items };
+  } catch (error) {
+    return {
+      items: await readItems(env, source.id),
+      error: error instanceof Error ? error.message : String(error),
+    };
+  } finally {
+    if (timer) clearTimeout(timer);
   }
-  return { scanned, failed };
 }
 
 function normalizeName(value: string): string {
@@ -574,19 +573,12 @@ function matchesItem(
   return true;
 }
 
-export interface ResolveListOptions {
-  /** Crawl stale/unscanned sources now instead of reading the D1 catalog only. */
-  scan?: boolean;
-  budget?: ScanBudget;
-}
-
 export async function resolveListCandidates(
   env: Env,
   title: string,
   year: string | null,
   mediaType: MediaType,
   ep: Episode | null,
-  options: ResolveListOptions = {},
 ): Promise<{ candidates: Candidate[]; errors: { source: string; message: string }[] }> {
   const result = await env.DB.prepare(
     "SELECT * FROM list_sources WHERE enabled = 1 ORDER BY id",
@@ -594,14 +586,12 @@ export async function resolveListCandidates(
   const sources = result.results ?? [];
   const candidates: Candidate[] = [];
   const errors: { source: string; message: string }[] = [];
-  const scanBudget: ScanBudget = options.budget ?? { remaining: WATCH_SCAN_FETCH_BUDGET };
-  const shouldScan = options.scan === true;
+  const scanBudget: ScanBudget = { remaining: WATCH_SCAN_FETCH_BUDGET };
   await Promise.all(
     sources.map(async (source) => {
       try {
-        const items = shouldScan
-          ? await ensureScanned(env, source, scanBudget)
-          : await readItems(env, source.id);
+        const { items, error } = await currentItems(env, source, scanBudget);
+        if (error) errors.push({ source: `list:${source.name}`, message: error });
         const matched = items
           .filter((item) => matchesItem(item.name, title, year, mediaType, ep))
           .sort((a, b) => b.quality - a.quality || a.name.localeCompare(b.name))

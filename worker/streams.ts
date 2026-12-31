@@ -375,6 +375,10 @@ interface MediaRef {
   ep: Episode | null;
 }
 
+/** Resolved sources are reused for an hour, then looked up again on the next play. */
+const DEFAULT_TTL_SECONDS = 3600;
+/** Replaced links stay addressable this long for players and casts that already opened them. */
+const RETAIN_SECONDS = 86_400;
 const MAX_PROBE_CANDIDATES = 36;
 const LOCAL_PROBE_LIMIT = 10;
 
@@ -435,20 +439,20 @@ async function collectAllCandidates(
     }
     tasks.push(collect("goojara", () => resolveGoojara(title, year, mediaType, ep)));
   }
-  if (env.DB) {
+  if (env.DB && title) {
     tasks.push(
       (async () => {
         try {
           const list = await resolveListCandidates(
             env,
-            title ?? "",
+            title,
             year,
             mediaType,
             ep,
-            { scan: false },
           );
           candidates.push(...list.candidates);
           errors.push(...list.errors);
+          onOffer?.(list.candidates);
         } catch (error) {
           errors.push({
             source: "list",
@@ -644,7 +648,7 @@ async function storeResolvedStreams(
   const statements: D1PreparedStatement[] = [];
   for (const stream of streams) {
     // Upsert rather than DELETE + INSERT so stream IDs already handed to a
-    // playing client stay valid while a background refresh updates the row.
+    // playing client stay valid while a later lookup updates the row.
     statements.push(
       env.DB.prepare(
         `INSERT INTO streams
@@ -694,9 +698,9 @@ async function storeResolvedStreams(
     );
   }
   for (const row of existing) {
-    // Keep rows whose URL is still offered so live playback IDs stay valid;
-    // drop entries whose link is gone.
-    if (!keepUrls.has(row.url) && row.created_at < resolvedAt) {
+    // Readers skip rows older than the latest lookup. Delete them only once
+    // nobody can still be playing them.
+    if (!keepUrls.has(row.url) && row.checked_at < resolvedAt - RETAIN_SECONDS) {
       statements.push(env.DB.prepare("DELETE FROM streams WHERE id = ?").bind(row.id));
     }
   }
@@ -740,7 +744,7 @@ async function finalizeResolution(
     await storeResolvedStreams(env, media, probed, errors, resolvedAt, ttlSeconds);
     const rows = await selectStreams(env, media.key);
     return {
-      streams: rows.map(rowToWatchStream),
+      streams: rows.filter((row) => row.checked_at >= resolvedAt).map(rowToWatchStream),
       errors,
       expiresAt: resolvedAt + ttlSeconds,
     };
@@ -833,7 +837,7 @@ export function parseProbePayload(body: unknown): ProbePayload {
   const ttlSeconds =
     typeof raw.ttlSeconds === "number" && Number.isFinite(raw.ttlSeconds)
       ? Math.max(1, Math.min(86_400, Math.floor(raw.ttlSeconds)))
-      : 86_400;
+      : DEFAULT_TTL_SECONDS;
   if (resolvedAt <= 0) throw new Error("probe payload: bad timestamp");
   if (!Array.isArray(raw.candidates) || raw.candidates.length > 200) {
     throw new Error("probe payload: bad candidates");
@@ -988,10 +992,11 @@ function resolveTtl(env: Env): number {
   const defaultTtl = Number.parseInt(env.STREAM_CACHE_TTL_SECONDS ?? "", 10);
   return Number.isFinite(defaultTtl) && defaultTtl > 0
     ? Math.min(86_400, Math.floor(defaultTtl))
-    : 86_400;
+    : DEFAULT_TTL_SECONDS;
 }
 
-async function storeCatalogStreams(
+/** Save offers that are ready to play before the full lookup has finished. */
+async function storeEarlyStreams(
   env: Env,
   media: MediaRef,
   candidates: Candidate[],
@@ -1009,11 +1014,15 @@ async function storeCatalogStreams(
       quality > 0 ? qualityLabel(quality) : candidate.hintQualityLabel || "Direct";
     statements.push(
       env.DB.prepare(
-        `INSERT OR IGNORE INTO streams
+        `INSERT INTO streams
           (media_key, media_type, tmdb_id, season, episode, source, provider, label,
            quality, quality_label, format, url, headers, size, duration, bandwidth,
            width, height, checked_at, created_at, updated_at, audio_languages)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(media_key, source, url) DO UPDATE SET
+           headers = excluded.headers,
+           checked_at = excluded.checked_at,
+           updated_at = excluded.updated_at`,
       ).bind(
         media.key,
         media.mediaType,
@@ -1045,108 +1054,6 @@ async function storeCatalogStreams(
   }
 }
 
-interface BackgroundParams {
-  mediaType: MediaType;
-  tmdb: number;
-  ep: Episode | null;
-  title: string | null;
-  year: string | null;
-  runtime: number | null;
-  origin?: string | null;
-}
-
-const backgroundTasks = new Map<string, Promise<void>>();
-
-async function resolveInBackground(
-  env: Env,
-  media: MediaRef,
-  params: BackgroundParams,
-): Promise<void> {
-  const resolvedAt = Math.floor(Date.now() / 1000);
-  const ttl = resolveTtl(env);
-  const collected = await collectAllCandidates(
-    env,
-    params.mediaType,
-    params.tmdb,
-    params.ep,
-    params.title,
-    params.year,
-  );
-  if (collected.candidates.length === 0) return;
-  const payload: ProbePayload = {
-    key: media.key,
-    mediaType: params.mediaType,
-    tmdb: params.tmdb,
-    ep: params.ep,
-    runtime: params.runtime,
-    candidates: collected.candidates,
-    errors: collected.errors,
-    resolvedAt,
-    ttlSeconds: ttl,
-  };
-  const remote = await callRemoteProbe(env, params.origin ?? null, payload);
-  if (remote) return;
-  const localCandidates = selectProbeCandidates(collected.candidates, LOCAL_PROBE_LIMIT);
-  const { probed, errors: probeErrors } = await probeCandidates(
-    localCandidates,
-    params.runtime,
-    params.ep,
-  );
-  await finalizeResolution(
-    env,
-    media,
-    probed,
-    [...collected.errors, ...probeErrors],
-    resolvedAt,
-    ttl,
-  );
-}
-
-function scheduleBackgroundResolution(
-  env: Env,
-  ctx: ExecutionContext | undefined,
-  media: MediaRef,
-  params: BackgroundParams,
-): void {
-  if (backgroundTasks.has(media.key)) return;
-  const task = resolveInBackground(env, media, params)
-    .catch((error: unknown) => {
-      console.error(
-        `background stream refresh failed for ${media.key}:`,
-        error instanceof Error ? error.message : String(error),
-      );
-    })
-    .finally(() => {
-      backgroundTasks.delete(media.key);
-    });
-  backgroundTasks.set(media.key, task);
-  if (ctx?.waitUntil) ctx.waitUntil(task);
-  else void task;
-}
-
-async function catalogListCandidates(
-  env: Env,
-  title: string | null,
-  year: string | null,
-  mediaType: MediaType,
-  ep: Episode | null,
-): Promise<CollectResult> {
-  if (!env.DB || !title) return { candidates: [], errors: [] };
-  try {
-    return await resolveListCandidates(env, title, year, mediaType, ep, { scan: false });
-  } catch (error) {
-    return {
-      candidates: [],
-      errors: [
-        {
-          source: "list",
-          message: error instanceof Error ? error.message : String(error),
-        },
-      ],
-    };
-  }
-}
-
 export async function resolveWatch(
   env: Env,
   params: {
@@ -1175,12 +1082,14 @@ export async function resolveWatch(
   const stateRow = await env.DB.prepare("SELECT * FROM resolve_state WHERE media_key = ?")
     .bind(key)
     .first<ResolveStateRow>();
-  const existing = await selectStreams(env, key);
-  const fresh =
-    !params.force &&
-    stateRow &&
-    stateRow.expires_at > now &&
-    (existing.length > 0 || stateRow.status === "empty");
+  const ttl = resolveTtl(env);
+  // Also measure from the lookup itself, so a shorter TTL applies to saved entries.
+  const expiresAt = stateRow ? Math.min(stateRow.expires_at, stateRow.resolved_at + ttl) : now;
+  const valid = expiresAt > now;
+  // A lookup that found nothing may still offer older links in case they play.
+  const since = !valid ? now - ttl + 1 : stateRow!.status === "empty" ? 0 : stateRow!.resolved_at;
+  const existing = (await selectStreams(env, key)).filter((row) => row.checked_at >= since);
+  const fresh = !params.force && valid && (existing.length > 0 || stateRow!.status === "empty");
 
   let title = params.title?.trim() || null;
   let year = params.year?.trim() || null;
@@ -1210,74 +1119,12 @@ export async function resolveWatch(
       cached: true,
       partial: !fresh,
       resolvedAt: stateRow?.resolved_at ?? now,
-      expiresAt: stateRow?.expires_at ?? now,
+      expiresAt,
     };
   }
 
-  const ttl = resolveTtl(env);
   const resolvedAt = now;
-  const backgroundParams: BackgroundParams = {
-    mediaType: params.mediaType,
-    tmdb: params.tmdb,
-    ep: params.ep,
-    title,
-    year,
-    runtime,
-    origin: params.origin ?? null,
-  };
-
-  // Catalog titles stored in D1 start immediately: return their scanned items
-  // as playable streams without probing, then verify quality/dead links (and
-  // add provider streams) in the background for the next request.
-  const catalog = await catalogListCandidates(
-    env,
-    title,
-    year,
-    params.mediaType,
-    params.ep,
-  );
   const preferred = params.language && params.language !== "en" ? params.language : "";
-  if (catalog.candidates.length > 0 && !params.force &&
-      (!preferred || catalog.candidates.some(c => offerLanguages(c).includes(preferred)))) {
-    await storeCatalogStreams(env, media, catalog.candidates, now);
-    const catalogKeys = new Set(
-      catalog.candidates.map((candidate) => `${candidate.source}\u0000${candidate.url}`),
-    );
-    const rows = (await selectStreams(env, key)).filter((row) =>
-      catalogKeys.has(`${row.source}\u0000${row.url}`),
-    );
-    scheduleBackgroundResolution(env, params.ctx, media, backgroundParams);
-    return {
-      mediaType: params.mediaType,
-      id: params.tmdb,
-      season: params.ep?.season ?? null,
-      episode: params.ep?.episode ?? null,
-      title,
-      streams: rows.map(rowToWatchStream),
-      errors: catalog.errors,
-      cached: true,
-      resolvedAt: now,
-      expiresAt: now + ttl,
-    };
-  }
-
-  // Stale resolved rows can still be tried immediately; refresh in background.
-  if (existing.length > 0 && !params.force && (!preferred || existing.some(row =>
-      rowToWatchStream(row).audioLanguages?.includes(preferred)))) {
-    scheduleBackgroundResolution(env, params.ctx, media, backgroundParams);
-    return {
-      mediaType: params.mediaType,
-      id: params.tmdb,
-      season: params.ep?.season ?? null,
-      episode: params.ep?.episode ?? null,
-      title,
-      streams: existing.map(rowToWatchStream),
-      errors: parseErrors(stateRow?.errors),
-      cached: true,
-      resolvedAt: stateRow?.resolved_at ?? now,
-      expiresAt: stateRow?.expires_at ?? now + ttl,
-    };
-  }
 
   // Probe at most two early offers while slower providers are still resolving.
   // A forced retry always waits for the complete list, including dubbed alternatives.
@@ -1297,7 +1144,7 @@ export async function resolveWatch(
     early.push(probe.then(async stream => {
       if (started) return;
       started = true;
-      await storeCatalogStreams(env, media, [{ ...stream, formatHint: stream.format, hintQuality: stream.quality }], now);
+      await storeEarlyStreams(env, media, [{ ...stream, formatHint: stream.format, hintQuality: stream.quality }], now);
       const row = (await selectStreams(env, key)).find(r => r.source === stream.source && r.url === stream.url);
       if (row) publish({
         mediaType: media.mediaType, id: media.tmdb, season: media.ep?.season ?? null,

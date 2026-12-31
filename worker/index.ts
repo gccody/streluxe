@@ -11,7 +11,6 @@ import {
   deleteListSource,
   getListSourceRow,
   listListSources,
-  refreshAllListSources,
   refreshListSource,
   upsertListSource,
   type ListSourceInput,
@@ -427,17 +426,6 @@ export default {
     ctx.waitUntil(env.DB.prepare("DELETE FROM playback_metrics WHERE day < date('now','-6 days')").run());
     ctx.waitUntil(env.DB.prepare("DELETE FROM playback_samples WHERE day < date('now','-6 days')").run());
     ctx.waitUntil(env.DB.prepare("DELETE FROM sessions WHERE expires <= unixepoch()").run());
-    const task = refreshAllListSources(env)
-      .then((result) => {
-        console.log(`scheduled list scan: ${result.scanned} scanned, ${result.failed} failed`);
-      })
-      .catch((error: unknown) => {
-        console.error(
-          "scheduled list scan failed:",
-          error instanceof Error ? error.message : String(error),
-        );
-      });
-    ctx.waitUntil(task);
   },
 
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
