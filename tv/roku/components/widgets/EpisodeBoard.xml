@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Seasons on the left, their episodes on the right. "chosen" gets the episode that was picked. -->
+<component name="EpisodeBoard" extends="Group">
+    <interface>
+        <!-- {key, seasons: [{season, episodes, name}], season, episode, playing}. "playing" is
+             {season, episode} while one of them is on the screen. -->
+        <field id="view" type="assocarray" onChange="show"/>
+        <!-- Set before "view". -->
+        <field id="seasonWidth" type="float" value="420"/>
+        <field id="columns" type="integer" value="5"/>
+        <!-- {season, episode, state} -->
+        <field id="chosen" type="assocarray" alwaysNotify="true"/>
+        <!-- Looks for what changed. With true it also goes to where the viewer is by now. -->
+        <function name="reload"/>
+        <function name="takeFocus"/>
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/Model.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/core/Api.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/core/Style.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/widgets/EpisodeBoard.brs"/>
+    <children>
+        <Menu id="seasons" translation="[0,70]" numRows="9"/>
+        <Label id="about" height="44" ellipsizeOnBoundary="true" vertAlign="center" color="0xD2D2D2FF"/>
+        <CardGrid id="episodes" itemComponentName="EpisodeTile" numRows="4" itemSize="[240,164]" itemSpacing="[12,18]" vertFocusAnimationStyle="floatingFocus" opacity="0"/>
+        <Timer id="pause" duration="0.28"/>
+    </children>
+</component>

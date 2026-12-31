@@ -5,7 +5,7 @@
     <interface>
         <!-- Set to leave the channel. -->
         <field id="exit" type="boolean" alwaysNotify="true"/>
-        <!-- A voice command, such as "next". Returns what became of it, in Roku's words. -->
+        <!-- A voice command as Roku tells it, such as {command: "next"}. Returns what became of it, in Roku's words. -->
         <function name="obey"/>
         <!-- The viewer is back after a break. -->
         <function name="returned"/>

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- An episode's tile. "state" is watched, started, current, upcoming or empty. -->
+<!-- An episode's tile. "state" is watched, started, playing, current, upcoming or empty. -->
 <component name="EpisodeNode" extends="ContentNode">
     <interface>
         <field id="season" type="integer"/>

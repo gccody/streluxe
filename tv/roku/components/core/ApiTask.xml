@@ -15,6 +15,7 @@
         <field id="news" type="assocarray" alwaysNotify="true"/>
     </interface>
     <script type="text/brightscript" uri="pkg:/components/Model.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/core/Languages.brs"/>
     <script type="text/brightscript" uri="pkg:/components/core/Catalog.brs"/>
     <script type="text/brightscript" uri="pkg:/components/core/Nodes.brs"/>
     <script type="text/brightscript" uri="pkg:/components/core/Png.brs"/>

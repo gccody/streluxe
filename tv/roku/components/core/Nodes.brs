@@ -121,7 +121,7 @@ sub addCast(tree as object, cast as dynamic)
     shelf.appendChildren(nodes)
 end sub
 
-function episodeTree(season as integer, count as integer, record as dynamic, upcoming as dynamic, runtime as integer) as object
+function episodeTree(season as integer, count as integer, record as dynamic, upcoming as dynamic, runtime as integer, playing = invalid as dynamic) as object
     tree = CreateObject("roSGNode", "ListNode")
     parts = {}
     if type(record) = "roAssociativeArray" and type(record.parts) = "roAssociativeArray" then parts = record.parts
@@ -146,6 +146,10 @@ function episodeTree(season as integer, count as integer, record as dynamic, upc
         else if here
             fields.state = "current"
             fields.note = "Up next"
+        end if
+        if playing <> invalid and playing.season = season and playing.episode = episode
+            fields.state = "playing"
+            fields.note = "Playing"
         end if
         node = CreateObject("roSGNode", "EpisodeNode")
         node.setFields(fields)

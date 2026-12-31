@@ -19,8 +19,8 @@ sub fill()
     ' On its own, the number stands in the middle.
     m.number.translation = [20, 8]
     if note = "" then m.number.translation = [20, 32]
-    m.track.visible = item.state = "started"
-    m.bar.visible = item.state = "started"
+    m.track.visible = item.progress > 0
+    m.bar.visible = item.progress > 0
     m.bar.width = 184 * item.progress
     m.mark.text = ""
     plate = "0x2A2A2AFF"
@@ -31,6 +31,9 @@ sub fill()
         ink = "0xA8A8A8FF"
         soft = "0x8C8C8CFF"
         plate = "0x1C1C1CFF"
+    else if item.state = "playing"
+        plate = "0x5A5A5AFF"
+        soft = "0xFFFFFFFF"
     else if item.state = "upcoming"
         ink = "0x6E6E6EFF"
         soft = "0x8C8C8CFF"

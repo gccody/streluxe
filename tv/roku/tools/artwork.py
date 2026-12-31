@@ -39,11 +39,12 @@ CUTS = {"poster": (850, 64), "bold": (700, 100), "text": (500, 100)}
 
 # Their codes start at 0xE001. components/core/Style.brs has the same names in the same order.
 ICONS = ["play", "info", "plus", "check", "close", "back", "search", "star", "recent", "next", "episodes", "replay",
-         "user", "signOut", "globe", "options"]
+         "user", "signOut", "globe", "options", "pause", "back10", "forward10", "subtitles", "tune", "first"]
 EXTRA = {
     "user": "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm0 2c-2.7 0-8 1.3-8 4v2h16v-2c0-2.7-5.3-4-8-4z",
     "signOut": "M17 7l-1.4 1.4L18.2 11H8v2h10.2l-2.6 2.6L17 17l5-5zM4 5h8V3H4a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h8v-2H4z",
     "globe": "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM11 19.9A8 8 0 0 1 4.2 10.2L9 15v1c0 1.1.9 2 2 2zM17.9 17.4c-.3-.8-1-1.4-1.9-1.4h-1v-3a1 1 0 0 0-1-1H8v-2h2a1 1 0 0 0 1-1V7h2a2 2 0 0 0 2-2v-.4a8 8 0 0 1 2.9 12.8z",
+    "first": "M6 6h2v12H6zm3.5 6l8.5 6V6z",
     "options": "M10.55 4.4A1.45 1.45 0 0 1 13.45 4.4L13.45 9.49L17.86 6.94A1.45 1.45 0 0 1 19.31 9.46L14.9 12L19.31 14.54A1.45 1.45 0 0 1 17.86 17.06L13.45 14.51L13.45 19.6A1.45 1.45 0 0 1 10.55 19.6L10.55 14.51L6.14 17.06A1.45 1.45 0 0 1 4.69 14.54L9.1 12L4.69 9.46A1.45 1.45 0 0 1 6.14 6.94L10.55 9.49z",
 }
 
@@ -319,6 +320,9 @@ def images():
         side = radius * 2 + 8
         nine_patch(name, white(supersampled((side, side), lambda d, s: d.rounded_rectangle(
             (0, 0, side * s - 1, side * s - 1), radius * s, fill=255))), radius + 1)
+
+    # Shows where a video is.
+    white(supersampled((40, 40), lambda d, s: d.ellipse((0, 0, 40 * s - 1, 40 * s - 1), fill=255))).save(IMAGES / "knob.png", optimize=True)
 
     # One full-screen shade per backdrop mode, drawn at half size.
     h, w = 540, 960

@@ -191,6 +191,24 @@ sub showRelated(call as object)
     answer(call, {status: 200, part: "rows"})
 end sub
 
+' Something to watch after a film.
+sub findIdeas(call as object)
+    call.show = showIdeas
+    readTitle(call.params.key, call)
+end sub
+
+sub showIdeas(call as object)
+    detail = m.details[call.params.key]
+    if detail = invalid
+        answer(call, {status: call.status, count: 0})
+        return
+    end if
+    view = savedView()
+    related = relatedTitles(detail, view)
+    call.node.content = rowTree([{id: "related", title: "More Like This", style: "poster", items: related}], view)
+    answer(call, {status: 200, count: related.count()})
+end sub
+
 function relatedTitles(detail as object, view as object) as object
     found = titlesIn(detail.recommendations)
     if m.catalog <> invalid then found.append(similarTo(detail, everyTitle(m.catalog), view, 18))
@@ -274,7 +292,7 @@ sub showSeason(call as object)
         if type(season) = "roAssociativeArray" and numberOrZero(season.seasonNumber) = call.params.season then count = numberOrZero(season.episodeCount)
     end for
     record = savedView().history[call.params.key]
-    call.node.content = episodeTree(call.params.season, count, record, nextEpisode(detail), numberOrZero(detail.runtime))
+    call.node.content = episodeTree(call.params.season, count, record, nextEpisode(detail), numberOrZero(detail.runtime), call.params.playing)
     answer(call, {status: 200, revision: m.revision, point: resumePoint(record)})
 end sub
 

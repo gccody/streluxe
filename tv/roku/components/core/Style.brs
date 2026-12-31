@@ -31,7 +31,7 @@ end function
 
 ' A character of fonts/icons.ttf. The names are in the order tools/artwork.py draws them.
 function icon(name as string) as string
-    names = ["play", "info", "plus", "check", "close", "back", "search", "star", "recent", "next", "episodes", "replay", "user", "signOut", "globe", "options"]
+    names = ["play", "info", "plus", "check", "close", "back", "search", "star", "recent", "next", "episodes", "replay", "user", "signOut", "globe", "options", "pause", "back10", "forward10", "subtitles", "tune", "first"]
     for i = 0 to names.count() - 1
         if names[i] = name then return chr(57345 + i)
     end for

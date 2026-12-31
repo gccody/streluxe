@@ -6,7 +6,7 @@ sub init()
     others = "0123456789:'&-.,!?"
     text = lcase(large) + large + others + "()" + chr(183) + chr(8217) + chr(8220) + chr(8221) + chr(8230)
     signs = ""
-    for i = 57345 to 57360
+    for i = 57345 to 57366
         signs += chr(i)
     end for
     ' In the order they are likely to be needed. Roku's own font is the one of its keyboard.

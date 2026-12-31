@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The player's controls along the bottom of the picture: what is on, how far it is, and buttons.
+     It only shows and reports: keys that mean something to the video go on to the parent. -->
+<component name="PlayerBar" extends="Group">
+    <interface>
+        <!-- {title, text} -->
+        <field id="heading" type="assocarray" onChange="showHeading"/>
+        <!-- See ButtonRow. -->
+        <field id="buttons" type="array" alias="row.buttons"/>
+        <field id="current" type="string" alias="row.current"/>
+        <field id="selected" type="string" alias="row.selected" alwaysNotify="true"/>
+        <field id="moved" type="boolean" alias="row.moved" alwaysNotify="true"/>
+        <!-- In seconds. -->
+        <field id="position" type="float" onChange="showTime"/>
+        <field id="duration" type="float" onChange="showTime"/>
+        <!-- Where the viewer is about to go, or -1. -->
+        <field id="aim" type="float" value="-1" onChange="showTime"/>
+        <!-- How fast they are getting there, such as "2x". -->
+        <field id="pace" type="string" onChange="showTime"/>
+        <!-- Takes "row" for the buttons, or "track". -->
+        <function name="takeFocus"/>
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/Model.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/core/Style.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/widgets/PlayerBar.brs"/>
+    <children>
+        <Poster uri="pkg:/images/fade.png" width="1920" height="560" translation="[0,520]"/>
+        <Label id="title" translation="[96,738]" width="1300" height="72" vertAlign="center" ellipsizeOnBoundary="true" color="0xFFFFFFFF"/>
+        <Label id="text" translation="[96,806]" width="1300" height="44" vertAlign="center" color="0xD2D2D2FF"/>
+        <Label id="gone" translation="[96,864]" width="140" height="40" vertAlign="center" color="0xFFFFFFFF"/>
+        <Label id="left" translation="[1674,864]" width="150" height="40" vertAlign="center" horizAlign="right" color="0xFFFFFFFF"/>
+        <Group id="track" translation="[246,884]" focusable="true">
+            <Rectangle id="whole" color="0xFFFFFF55" width="1416"/>
+            <Rectangle id="done" color="0xE50914FF"/>
+            <Poster id="knob" uri="pkg:/images/knob.png" blendColor="0xE50914FF"/>
+        </Group>
+        <Group id="tip" visible="false">
+            <Poster id="plate" uri="pkg:/images/panel.9.png" height="56" blendColor="0xF2F2F2FF"/>
+            <Label id="target" height="56" horizAlign="center" vertAlign="center" color="0x101010FF"/>
+        </Group>
+        <ButtonRow id="row" translation="[96,928]" room="1728"/>
+    </children>
+</component>

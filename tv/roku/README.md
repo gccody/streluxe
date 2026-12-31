@@ -35,21 +35,33 @@ fonts and images in this directory, and nothing else.
 4. Press **Up** at the top of a page for the navigation bar. It has Home, TV
    Shows, Movies, My List, search and, behind your picture, the settings. The rows,
    their order and the suggestions are the ones the website shows for your profile.
-5. Pause, seek and resume with the usual Roku controls. When **Skip intro** or
-   **Next episode** appears, press **OK** to use it or **Down** to leave it alone.
-   With a voice remote you can also say "skip intro" or "next". **Back** closes
-   playback and requests revocation of the link. If the channel closes abruptly,
+5. While a video plays, **OK** or an arrow up or down brings up the controls: pause,
+   ten seconds back or forward, start over, the next episode, all episodes, audio
+   and subtitles, and the picture quality and sources. **Left** and **Right** move
+   through the video, faster when held; **Rewind** and **Fast forward** speed up with
+   every press until **OK** or **Play**. **✱** goes straight to audio and subtitles
+   on a Roku player; a Roku TV keeps that key for its own settings during a video.
+   When **Skip intro** or **Next episode** appears, press **OK** to use it. With a
+   voice remote you can also say "skip intro", "next", "pause" or "rewind 30 seconds".
+   **Back** closes one thing after the other: the panel, the controls, then playback,
+   which requests revocation of the link. If the channel closes abruptly,
    a link can remain valid until replaced, signed out or expired (at most six hours).
 6. In the settings you can switch profile, turn off the automatic next episode,
    prefer the highest quality over a fast start, and sign out. Signing out revokes
    the session on the server if it can be reached, and clears it from the Roku.
 
 Sources with audio matching your saved preference or Roku language appear first.
-Press **✱** during video playback to select a caption track. Online tracks are marked
-**OpenSubtitles** and use the same temporary link as the video.
+The audio language, subtitles, their size and the speed you pick are kept in your
+profile, for the website and the phone too. Subtitles that a video lacks come from
+OpenSubtitles, through the same temporary link as the video. Unless
+subtitles are on in your profile, the caption setting of the Roku applies, and it returns
+when you leave a video. The speed can only be changed on a Roku that supports it. Playing on another
+screen, picture in picture and full screen are for phones and browsers.
 
 Playback supports MP4 and HLS with codecs your Roku can decode. The player tries
-the next compatible source on an error or after 22 seconds waiting for playback.
+the next compatible source on an error or after 22 seconds waiting for playback. A source
+you chose yourself is only replaced when you say so. Without a connection it waits and
+goes on from the same place.
 Family accounts stay in child mode. Manage approved titles on the website.
 Progress, lists and searches are shared with web and mobile. The channel picks up what
 changed there when you return to Home, TV Shows, Movies or My List, and when the
@@ -64,6 +76,11 @@ screensaver ends. Downloads are only available on mobile.
   `widgets/Focus.brs` tells a screen which item is getting the focus while the
   list still moves; the lists of Roku itself only say so afterwards.
   `widgets/Glyphs` has the letters of all sizes of type drawn right after the start.
+- `screens/PlayerScreen` has three scripts: `PlayerScreen.brs` finds something that
+  plays and keeps it playing, `PlayerControls.brs` has the keys and moving through the
+  video, and `PlayerChoices.brs` what the viewer can choose. Roku's own player interface
+  is off, and its `Video` never gets the focus. `core/Languages.brs` names the tracks by
+  the same rules as `src/player/tracks.ts`. Change them together.
 - `components/core/ApiTask` is the only background thread. It makes every request,
   keeps the account and the catalog in memory and builds the lists, so that the
   thread that draws never waits. When the focus rests on a title for a moment, it
@@ -90,6 +107,15 @@ A TV does a few things that a simulator doesn't show. Keep them in mind:
   That is why requests travel in an associative array.
 - `roBitmap` stops the picture for a tenth of a second, whichever thread uses it.
 - Only the main thread and tasks can play sounds.
+- `setFocus` on a screen leaves the focus with whatever has it inside, even out of
+  sight. The player has an empty node, `keys`, to give it to instead.
+- A video that failed says "error" and then "finished", when the next one may already
+  have been started. See `m.unheard` in `PlayerScreen.brs`.
+- `seek` goes to the start of a segment unless `seekMode` is "accurate", and a paused
+  video plays on after it, whatever `autoplayAfterSeek` says.
+- `playStart` past the end plays the last two seconds.
+- `minBandwidth` and `maxBandwidth` with nothing between them are an error, and the
+  bandwidth in the playlist isn't exactly what they are compared with.
 - The items of a `RowList` see `rowListHasFocus`, those of a grid `gridHasFocus`.
 
 ## Validate
@@ -100,11 +126,13 @@ run the following commands. Neither tool is required to package the channel.
 ```sh
 (cd tv/roku && bsc --createPackage false --copyToStaging false)
 (cd tv/roku/tests && brs ../components/Model.brs ModelTest.brs)
+(cd tv/roku/tests && brs ../components/Model.brs ../components/core/Languages.brs LanguagesTest.brs)
 (cd tv/roku/tests && brs ../components/Model.brs ../components/core/Catalog.brs CatalogTest.brs)
 (cd tv/roku/tests && brs ../components/core/Png.brs PngTest.brs)
 ```
 
 On a TV, test sign-in, relaunch with a saved session, Home, search with a plus
 sign and for a person, movie playback, a series with upcoming episodes, the change
-to the next episode, pause and resume, Back and sign-out. Use a test account and a
+to the next episode, pause and resume, every button of the player's controls, a video with
+several audio tracks and subtitles, Back and sign-out. Use a test account and a
 video you have permission to play.

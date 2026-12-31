@@ -219,22 +219,53 @@ function offersNext(ranges as object, position as float, duration as float) as b
     return duration - position <= lead
 end function
 
-function applyMarkers(ranges as object, manual as dynamic, duration as float) as object
-    if type(manual) <> "roAssociativeArray" then return ranges
-    result = []
-    first = numberOrZero(manual.start) / 1000
-    finish = numberOrZero(manual.end) / 1000
-    credits = numberOrZero(manual.credits) / 1000
-    intro = first < finish and finish < duration
-    if intro then result.push({kind: "intro", startAt: first, finish: finish})
-    for each span in ranges
-        if span.kind = "credits" and credits > 0
-            if credits < span.finish then span = {kind: "credits", startAt: credits, finish: span.finish}
-            credits = 0
+' The picture sizes an HLS playlist offers, the largest first: [{label, bandwidth}]. Of those
+' with the same height only the best.
+function playlistLevels(text as string) as object
+    bandwidth = CreateObject("roRegex", "[:,]\s*BANDWIDTH=(\d+)", "")
+    resolution = CreateObject("roRegex", "[:,]\s*RESOLUTION=(\d+)x(\d+)", "")
+    levels = []
+    for each line in text.split(chr(10))
+        if left(line, 18) = "#EXT-X-STREAM-INF:"
+            rate = bandwidth.match(line)
+            size = resolution.match(line)
+            if rate.count() > 1
+                level = {bandwidth: rate[1].toInt(), height: 0}
+                if size.count() > 2
+                    level.height = size[2].toInt()
+                    ' Wide films often leave out the black bars, such as 3840x1600.
+                    if size[1].toInt() >= 3840 and level.height >= 1440 and level.height < 2160 then level.height = 2160
+                end if
+                level.label = level.height.toStr() + "p"
+                if level.height >= 2160 then level.label = "4K"
+                if level.height = 0 then level.label = cint(level.bandwidth / 1000).toStr() + " kbps"
+                levels.push(level)
+            end if
         end if
-        if span.kind <> "intro" or not intro then result.push(span)
     end for
-    if credits > 0 and credits < duration then result.push({kind: "credits", startAt: credits, finish: duration})
+    levels.sortBy("bandwidth", "r")
+    ' What a Roku has to be told to play just this one: bounds halfway to its neighbours, in
+    ' thousands, or 0 for none. It counts the bandwidth its own way and refuses to play when
+    ' nothing is within them, so they can't be any closer.
+    for i = 0 to levels.count() - 1
+        level = levels[i]
+        level.least = 0
+        level.most = 0
+        for each other in levels
+            middle = (level.bandwidth + other.bandwidth) \ 2000
+            if other.bandwidth > level.bandwidth then level.most = middle
+            if other.bandwidth < level.bandwidth and level.least = 0 then level.least = middle
+        end for
+    end for
+    seen = {}
+    result = []
+    for each level in levels
+        if seen[level.label] = invalid
+            seen[level.label] = true
+            result.push(level)
+        end if
+    end for
+    result.sortBy("height", "r")
     return result
 end function
 

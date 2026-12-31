@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Comes in from the right with what the player has to choose from: lists side by side, or the
+     episodes of a series. -->
+<component name="PlayerPanel" extends="Group">
+    <interface>
+        <!-- {title, hint, columns: [{id, title, width, tall, items}]}, with items as in Menu, or
+             {title, board}, see EpisodeBoard. A new view of the same columns keeps the focus. -->
+        <field id="view" type="assocarray" onChange="show"/>
+        <field id="open" type="boolean" value="false" onChange="slide"/>
+        <!-- {column, key} -->
+        <field id="picked" type="assocarray" alwaysNotify="true"/>
+        <!-- {season, episode, state} -->
+        <field id="episode" type="assocarray" alias="board.chosen" alwaysNotify="true"/>
+        <function name="takeFocus"/>
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/Model.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/core/Style.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/widgets/PlayerPanel.brs"/>
+    <children>
+        <Group id="sheet" translation="[1920,0]" visible="false">
+            <Rectangle id="ground" height="1080" color="0x121212F7"/>
+            <Label id="title" translation="[48,54]" height="72" vertAlign="center" color="0xFFFFFFFF"/>
+            <Group id="lists"/>
+            <EpisodeBoard id="board" translation="[48,152]" seasonWidth="320" columns="3" visible="false"/>
+            <Label id="hint" translation="[48,976]" height="44" vertAlign="center" color="0xA3A3A3FF"/>
+        </Group>
+        <Timer id="gone" duration="0.3"/>
+    </children>
+</component>

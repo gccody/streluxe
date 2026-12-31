@@ -18,5 +18,6 @@
         <Label id="picture" vertAlign="center" translation="[26,0]"/>
         <Label id="name" vertAlign="center"/>
         <Label id="note" vertAlign="center" horizAlign="right"/>
+        <Label id="detail" vertAlign="center"/>
     </children>
 </component>

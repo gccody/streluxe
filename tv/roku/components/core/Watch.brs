@@ -13,7 +13,7 @@ sub preparePlayback(call as object)
     end if
     ' A new link ends the one before it, so an earlier search may not ask for any more.
     if m.playing <> invalid and m.playing.lookup <> invalid then m.playing.lookup.waiting = invalid
-    m.playing = {key: params.key, item: item, season: params.season, episode: params.episode, seasons: [], lookup: invalid, markers: invalid, position: 0}
+    m.playing = {key: params.key, item: item, season: params.season, episode: params.episode, seasons: [], lookup: invalid, position: 0}
     call.playing = m.playing
     call.left = 0
     if item.mediaType = "movie"
@@ -68,16 +68,15 @@ end sub
 sub openPart(call as object)
     playing = call.playing
     playing.lookup = findSources(playing.item, playing.season, playing.episode, call.params.again = true)
-    ' Starting over needs no position, but the viewer's own skip times come with the same answer.
-    if call.params.fresh <> true then call.left++
-    fetch({call: call, path: "/api/account/tv-history", body: historyBody("resume", playing), done: positionRead})
+    if call.params.fresh <> true
+        call.left++
+        fetch({call: call, path: "/api/account/tv-history", body: historyBody("resume", playing), done: positionRead})
+    end if
     prepared(call)
 end sub
 
 sub positionRead(job as object)
     playing = job.call.playing
-    if job.status = 200 then playing.markers = job.data.markers
-    if job.call.params.fresh = true then return
     if job.status = 200
         playing.position = int(amount(job.data.position))
     else
@@ -97,7 +96,12 @@ sub prepared(call as object)
     position = playing.position - 4
     if position < 5 then position = 0
     response = {status: 200, position: position, season: playing.season, episode: playing.episode, nextSeason: 0, nextEpisode: 0}
-    response.autoplay = savedView().prefs.autoplayNext <> false
+    response.prefs = playerPrefs()
+    response.seasons = []
+    detail = m.details[playing.key]
+    for each part in playing.seasons
+        response.seasons.push(seasonFields(detail, part))
+    end for
     following = whatFollows(playing)
     if following <> invalid
         response.nextSeason = following.season
@@ -105,6 +109,19 @@ sub prepared(call as object)
     end if
     answer(call, response)
 end sub
+
+' What the viewer likes, as the website keeps it.
+function playerPrefs() as object
+    prefs = savedView().prefs
+    result = {autoplayNext: prefs.autoplayNext <> false, speed: 1}
+    if amount(prefs.speed) >= 0.5 and amount(prefs.speed) <= 2 then result.speed = prefs.speed
+    for each name in ["audio", "subtitles"]
+        if type(prefs[name]) = "roAssociativeArray" then result[name] = {label: textOr(prefs[name].label), language: textOr(prefs[name].language)}
+    end for
+    result.subtitlesOn = prefs.subtitlesOn = true
+    if textOr(prefs.subtitleSize) <> "" then result.subtitleSize = prefs.subtitleSize
+    return result
+end function
 
 function whatFollows(playing as object) as dynamic
     if playing.episode = 0 then return invalid
@@ -148,7 +165,7 @@ function findSources(item as object, season as integer, episode as integer, agai
     end for
     runtime = 0
     if m.details[key] <> invalid then runtime = numberOrZero(m.details[key].runtime)
-    lookup = {place: place, path: watchPath(item, season, episode, runtime), sources: [], status: 0, looking: true, looks: 0, turn: 0, used: false, at: now, waiting: invalid}
+    lookup = {place: place, path: watchPath(item, season, episode, runtime), sources: [], missing: 0, status: 0, looking: true, looks: 0, turn: 0, used: false, at: now, waiting: invalid}
     lookup.path += "&language=" + language.encodeUriComponent()
     m.lookups.push(lookup)
     way = "&fast=1"
@@ -168,6 +185,7 @@ sub sourcesRead(job as object)
         ' The complete list has the best source first. Once playing has begun, it only adds to it.
         if lookup.used then found = withNew(lookup.sources, found)
         if found.count() > 0 then lookup.sources = found
+        if type(job.data.errors) = "roArray" then lookup.missing = job.data.errors.count()
         more = job.data.partial = true
     end if
     if lookup.looks = 0 then lookup.status = job.status
@@ -271,6 +289,37 @@ sub closeSource(call as object)
     fetch({call: call, path: "/api/account/cast", body: {account: m.account.id, stream: invalid}, done: passStatus})
 end sub
 
+' What was found so far, for the viewer to choose from. The places are those "grant" goes by.
+sub listSources(call as object)
+    response = {status: 200, sources: [], missing: 0, looking: false}
+    if m.playing <> invalid and m.playing.lookup <> invalid
+        lookup = m.playing.lookup
+        response.missing = lookup.missing
+        response.looking = lookup.looking
+        for each source in lookup.sources
+            provider = textOr(source.provider, textOr(source.source, "Source"))
+            quality = textOr(source.qualityLabel)
+            detail = sourceDetail(source)
+            if detail = quality then detail = ""
+            response.sources.push({provider: provider, quality: quality, detail: detail, format: ucase(source.format)})
+        end for
+        ' From here on they may only grow, or the viewer would get another one than they chose.
+        lookup.used = true
+    end if
+    answer(call, response)
+end sub
+
+' The picture sizes of an HLS video. Its address is a link of its own, so no cookie goes along.
+sub findLevels(call as object)
+    fetchElsewhere({call: call, done: levelsRead, seconds: 10, text: true}, call.params.url)
+end sub
+
+sub levelsRead(job as object)
+    levels = []
+    if job.status = 200 then levels = playlistLevels(job.data.text)
+    answer(job.call, {status: job.status, levels: levels})
+end sub
+
 ' Has the next episode's sources ready by the time this one ends.
 sub warmUp(call as object)
     if m.playing = invalid then return
@@ -280,14 +329,13 @@ end sub
 
 ' ---------- Skippable parts ----------
 
-' Answers up to three times: with the viewer's own markers, then with what TheIntroDB knows,
-' then with what the site adds for whatever is still missing.
+' Answers up to twice: with what TheIntroDB knows, then with what the site adds for whatever is
+' still missing.
 sub findSegments(call as object)
     playing = m.playing
     if playing = invalid then return
     call.playing = playing
     call.automatic = []
-    answer(call, {status: 200, ranges: applyMarkers([], playing.markers, call.params.duration)})
     url = "https://api.theintrodb.org/v4/media?tmdb_id=" + playing.item.id.toStr() + "&details=true&duration_ms=" + int(call.params.duration * 1000).toStr()
     if playing.item.mediaType = "tv" then url += "&season=" + playing.season.toStr() + "&episode=" + playing.episode.toStr()
     fetchElsewhere({call: call, done: segmentsRead, seconds: 7, fallback: false}, url)
@@ -299,7 +347,7 @@ sub segmentsRead(job as object)
     duration = call.params.duration
     ranges = segmentRanges(job.data, duration)
     call.automatic = mergeSegments(call.automatic, ranges)
-    answer(call, {status: 200, ranges: applyMarkers(call.automatic, playing.markers, duration)})
+    answer(call, {status: 200, ranges: call.automatic})
     series = playing.item.mediaType = "tv"
     if job.fallback or (hasSegment(ranges, "credits") and (not series or hasSegment(ranges, "intro"))) then return
     path = "/api/segments/" + playing.item.mediaType + "/" + playing.item.id.toStr()

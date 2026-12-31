@@ -11,6 +11,7 @@ sub main()
     checkSources()
     checkEpisodes()
     checkSegments()
+    checkLevels()
     checkWording()
     checkLettering()
     print "Roku model tests passed"
@@ -81,14 +82,19 @@ sub checkSegments()
     more = segmentRanges({intro: [{start_ms: 0, end_ms: 4000}], recap: [{start_ms: 14000, end_ms: 23000}]}, 100)
     check(mergeSegments(spans, more).count() = 4, "only missing sections")
     check(segmentRanges({credits: [{start_ms: -1, end_ms: 90000}, {start_ms: 10}]}, 100).count() = 0, "bad timestamps")
-    adjusted = applyMarkers(spans, {start: 1000, end: 9000, credits: 84000}, 100)
-    check(activeSegment(adjusted, 0, 100) = invalid, "manual intro")
-    check(activeSegment(adjusted, 81, 100) = invalid, "manual credits")
-    check(activeSegment(adjusted, 86, 100).finish = 90, "manual credits preserve scene")
     check(not offersNext(spans, 85, 100), "a scene follows these credits")
     check(offersNext(spans, 95, 100), "next episode during the final credits")
     check(not offersNext([], 2900, 3000) and offersNext([], 2961, 3000), "next episode without known credits")
     check(not offersNext([], 580, 600) and offersNext([], 588, 600), "next episode of a short one")
+end sub
+
+sub checkLevels()
+    lines = ["#EXTM3U", "#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=854x480,CODECS=""avc1.4d401f,mp4a.40.2""", "480.m3u8", "#EXT-X-STREAM-INF:BANDWIDTH=6000000,RESOLUTION=1920x800", "a.m3u8", "#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1920x800", "b.m3u8", "#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=100000,RESOLUTION=1280x720,URI=""i.m3u8"""]
+    levels = playlistLevels(lines.join(chr(13) + chr(10)))
+    check(levels.count() = 2 and levels[0].bandwidth = 6000000 and levels[0].label = "800p" and levels[1].label = "480p", "one level per picture size, the largest first")
+    sizes = playlistLevels("#EXT-X-STREAM-INF:BANDWIDTH=4800000,RESOLUTION=1920x1080" + chr(10) + "#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=854x480" + chr(10) + "#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720")
+    check(sizes[0].least = 3400 and sizes[0].most = 0 and sizes[1].least = 1400 and sizes[1].most = 3400 and sizes[2].least = 0 and sizes[2].most = 1400, "bounds halfway to the neighbours")
+    check(playlistLevels("#EXTM3U" + chr(10) + "#EXTINF:6," + chr(10) + "a.ts").count() = 0 and playlistLevels("").count() = 0, "no levels")
 end sub
 
 sub checkWording()

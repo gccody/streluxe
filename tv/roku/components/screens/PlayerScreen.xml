@@ -1,18 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Plays a film or an episode, and the ones after it.
-     args: {title, season, episode, fresh}. Season and episode are 0 for "wherever I am". -->
+     args: {title, season, episode, fresh}. Season and episode are 0 for "wherever I am".
+
+     Roku's own player has no place for episodes, sources and the like. So it stays out of sight and
+     never gets the focus, and everything on top of the picture is the channel's. PlayerScreen.brs
+     finds something that plays and keeps it playing, PlayerControls.brs has the keys, the bar and
+     moving through the video, and PlayerChoices.brs what the viewer can choose. -->
 <component name="PlayerScreen" extends="Screen">
     <interface>
         <!-- A voice command; see StreluxeScene.xml. -->
         <function name="obey"/>
     </interface>
+    <script type="text/brightscript" uri="pkg:/components/core/Languages.brs"/>
     <script type="text/brightscript" uri="pkg:/components/screens/PlayerScreen.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/screens/PlayerControls.brs"/>
+    <script type="text/brightscript" uri="pkg:/components/screens/PlayerChoices.brs"/>
     <children>
-        <Video id="video" width="1920" height="1080" visible="false" focusable="true" asyncStopSemantics="true" notificationInterval="0.5">
-            <!-- Inside the Video, so that it still gets the keys these leave alone, such as pause. -->
-            <ButtonRow id="skip" translation="[1560,884]" opacity="0" visible="false"/>
-            <NextCard id="card" translation="[1184,782]" opacity="0" visible="false"/>
-        </Video>
+        <Video id="video" width="1920" height="1080" visible="false" enableUI="false" enableTrickPlay="false" asyncStopSemantics="true" seamlessAudioTrackSelection="true" notificationInterval="0.5"/>
+        <!-- Has the focus when nothing on top of the picture does. The screen itself won't do: a Roku
+             leaves the focus with whatever has it inside, even out of sight. -->
+        <Group id="keys" focusable="true"/>
+        <!-- After a while in pause: what this was again. -->
+        <Group id="rest" opacity="0">
+            <Rectangle width="1920" height="1080" color="0x000000B8"/>
+            <Label id="restLead" text="You're watching" translation="[96,330]" color="0xD2D2D2FF"/>
+            <Label id="restTitle" translation="[96,378]" width="1300" wrap="true" maxLines="2" ellipsizeOnBoundary="true" lineSpacing="-10" color="0xFFFFFFFF"/>
+            <Label id="restText" width="1000" wrap="true" maxLines="5" ellipsizeOnBoundary="true" lineSpacing="8" color="0xD2D2D2FF"/>
+        </Group>
+        <Spinner id="stalled" translation="[912,492]" opacity="0"/>
+        <PlayerBar id="bar" opacity="0" visible="false"/>
+        <ButtonRow id="skip" translation="[1560,884]" opacity="0" visible="false"/>
+        <NextCard id="card" translation="[1184,782]" opacity="0" visible="false"/>
         <!-- The same picture as the scene shows, in front of the video until that has begun. -->
         <Group id="cover" opacity="0">
             <Rectangle width="1920" height="1080" color="0x000000FF"/>
@@ -26,10 +44,22 @@
             <Label id="status" translation="[166,738]" width="1400" height="48" vertAlign="center" color="0xD2D2D2FF"/>
         </Group>
         <Notice id="notice" translation="[96,500]" opacity="0" visible="false"/>
+        <CardRows id="ideas" translation="[0,620]" numRows="1" opacity="0" visible="false"/>
+        <PlayerPanel id="panel"/>
         <!-- A source gets this long to start, or to go on after a stall. -->
         <Timer id="watchdog" duration="22"/>
         <Timer id="checkpoint" duration="15" repeat="true"/>
         <!-- In case a video never says that it has stopped. -->
         <Timer id="closing" duration="3"/>
+        <!-- Looks whether the connection is back. -->
+        <Timer id="reconnect" duration="3" repeat="true"/>
+        <!-- Nobody has pressed a key for a while. -->
+        <Timer id="idle" duration="5"/>
+        <!-- An arrow is held down, the video is wound, and the moment before it really goes there. -->
+        <Timer id="stepper" duration="0.4"/>
+        <Timer id="winder" duration="0.1" repeat="true"/>
+        <Timer id="landing" duration="0.7"/>
+        <!-- While more sources may turn up. -->
+        <Timer id="lookout" duration="2"/>
     </children>
 </component>

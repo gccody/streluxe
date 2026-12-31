@@ -28,6 +28,7 @@ sub serve()
         search: searchTitles, suggestions: suggestTitles, logo: fetchLogo
         prepare: preparePlayback, grant: openSource, revoke: closeSource, warm: warmUp
         save: savePosition, segments: findSegments
+        sources: listSources, levels: findLevels, ideas: findIdeas
     }
     connect("", "")
     m.top.ready = true
@@ -61,8 +62,9 @@ sub answer(call as dynamic, response as object)
     if call <> invalid and call.gone <> true then call.node.response = response
 end sub
 
-' Starts a request to the site: {path, done, call?, body?, seconds?}. "done" runs on this
-' thread with the same job once it has a status (0 when nothing came back) and data.
+' Starts a request to the site: {path, done, call?, body?, seconds?, text?}. "done" runs on this
+' thread with the same job once it has a status (0 when nothing came back) and data,
+' which is {text} for something that isn't JSON.
 sub fetch(job as object)
     headers = {}
     if m.token <> "" then headers["Cookie"] = "__Host-session=" + m.token
@@ -145,7 +147,7 @@ sub transferDone(message as object)
     if status < 0 then status = 0
     data = invalid
     if status = 200 and job.file = invalid
-        data = parseJson(message.getString())
+        if job.text = true then data = {text: message.getString()} else data = parseJson(message.getString())
         if type(data) <> "roAssociativeArray" then status = 0
     end if
     job.headers = message.getResponseHeadersArray()

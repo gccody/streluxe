@@ -33,7 +33,7 @@ sub Main()
         if type(msg) = "roDeviceInfoEvent" and msg.isStatusMessage() and msg.getInfo().exitedScreensaver = true then scene.callFunc("returned")
         if type(msg) = "roInputEvent"
             command = msg.getInfo()
-            if command.type = "transport" then voice.eventResponse({id: command.id, status: scene.callFunc("obey", command.command)})
+            if command.type = "transport" then voice.eventResponse({id: command.id, status: scene.callFunc("obey", command)})
         end if
     end while
 end sub

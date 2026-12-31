@@ -191,9 +191,11 @@ sub openRoot(page as string)
     reveal(screen)
 end sub
 
-sub push(name as string, args as object)
+' With "instead" the screen on show doesn't stay below the new one.
+sub push(name as string, args as object, instead = false as boolean)
     current = topScreen()
     if current <> invalid then hide(current)
+    if instead then remove(m.stack.pop())
     ' Going from title to title to title piles up screens. Drop the oldest ones in between.
     if m.stack.count() > 7
         remove(m.stack[1])
@@ -293,7 +295,7 @@ sub heard(event as object)
     if go = "ready"
         endBoot()
     else if go = "open"
-        push(message.screen, message.args)
+        push(message.screen, message.args, message.instead = true)
     else if go = "play"
         push("PlayerScreen", message)
     else if go = "back"
@@ -384,8 +386,8 @@ function onKeyEvent(key as string, press as boolean) as boolean
     return false
 end function
 
-' "Next" and "skip intro", spoken. Roku handles what this doesn't.
-function obey(command as string) as string
+' Spoken commands for the player. Roku handles what this doesn't.
+function obey(command as object) as string
     screen = topScreen()
     if screen = invalid or screen.subtype() <> "PlayerScreen" then return "unhandled"
     return screen.callFunc("obey", command)

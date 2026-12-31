@@ -1,5 +1,5 @@
 sub init()
-    for each id in ["seat", "plate", "picture", "name", "note"]
+    for each id in ["seat", "plate", "picture", "name", "note", "detail"]
         m[id] = m.top.findNode(id)
     end for
     m.picture.font = typeface("icons")
@@ -32,6 +32,15 @@ sub fill()
     m.name.translation = [x, 0]
     m.name.width = width - x - note - 56
     letter(m.name, item.title, "strong")
+    ' A second line shares the height with the first.
+    m.detail.text = ""
+    if item.detail <> ""
+        m.name.height = height * 0.56
+        m.detail.height = height * 0.36
+        m.detail.translation = [x, height * 0.52]
+        m.detail.width = m.name.width
+        letter(m.detail, item.detail, "body")
+    end if
     highlight()
 end sub
 
@@ -66,4 +75,5 @@ sub highlight()
     m.name.color = ink
     m.picture.color = ink
     m.note.color = soft
+    m.detail.color = soft
 end sub
