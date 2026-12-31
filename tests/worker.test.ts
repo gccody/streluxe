@@ -131,6 +131,11 @@ describe("Worker API (live TMDB mode)", () => {
       }
       if (path === "/movie/550/images") {
         return ok({
+          posters: [
+            { file_path: "/printed.jpg", iso_639_1: "en", vote_average: 9 },
+            { file_path: "/plain-worse.jpg", iso_639_1: null, vote_average: 4 },
+            { file_path: "/plain.jpg", iso_639_1: null, vote_average: 6 },
+          ],
           logos: [
             { file_path: "/vector.svg", iso_639_1: "en", vote_average: 9 },
             { file_path: "/textless.png", iso_639_1: null, vote_average: 8 },
@@ -168,13 +173,14 @@ describe("Worker API (live TMDB mode)", () => {
       expect(homeRes.status).toBe(200);
       const home = (await homeRes.json()) as {
         source: string;
-        hero: { id: number; genres: string[]; logoPath?: string | null }[];
+        hero: { id: number; genres: string[]; logoPath?: string | null; plainPosterPath?: string | null }[];
         rows: { id: string; items: unknown[] }[];
       };
       expect(home.source).toBe("tmdb");
       expect(home.hero.map((item) => item.id)).toEqual([550]);
       expect(home.hero[0].genres).toEqual(["Drama", "Thriller"]);
       expect(home.hero[0].logoPath).toBe("/logo.png");
+      expect(home.hero[0].plainPosterPath).toBe("/plain.jpg");
       expect(home.rows.some((row) => row.id === "popular-tv" && row.items.length === 1)).toBe(true);
       expect(requested.every((u) => u.includes("api_key=test-key"))).toBe(true);
 

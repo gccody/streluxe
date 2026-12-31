@@ -9,6 +9,8 @@ export interface TitleSummary {
   backdropPath: string | null;
   /** Transparent title artwork. Only resolved for featured titles and details. */
   logoPath?: string | null;
+  /** A poster without the title on it, to put that logo on. Only resolved for featured titles. */
+  plainPosterPath?: string | null;
   language?: string;
   year: string | null;
   voteAverage: number;

@@ -79,6 +79,7 @@ interface TmdbImage {
 
 interface TmdbImages {
   logos?: TmdbImage[];
+  posters?: TmdbImage[];
 }
 
 interface TmdbDetail extends TmdbTitle {
@@ -228,13 +229,20 @@ function pickLogo(images: TmdbImages | undefined): string | null {
   return logos[0]?.file_path ?? null;
 }
 
+/** The best poster without words on it: TMDB files those under no language. */
+function pickPlainPoster(images: TmdbImages): string | null {
+  const posters = (images.posters ?? []).filter((poster) => poster.file_path && !poster.iso_639_1);
+  posters.sort((a, b) => (b.vote_average ?? 0) - (a.vote_average ?? 0));
+  return posters[0]?.file_path ?? null;
+}
+
 /** Logos are decoration, so a failed lookup falls back to the plain title. */
 async function withLogo(env: Env, item: TitleSummary): Promise<TitleSummary> {
   try {
     const images = await tmdbGet<TmdbImages>(env, `/${item.mediaType}/${item.id}/images`, {
       include_image_language: LOGO_LANGUAGES,
     });
-    return { ...item, logoPath: pickLogo(images) };
+    return { ...item, logoPath: pickLogo(images), plainPosterPath: pickPlainPoster(images) };
   } catch {
     return item;
   }

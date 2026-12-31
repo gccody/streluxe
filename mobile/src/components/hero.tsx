@@ -19,7 +19,9 @@ export function Hero({ item }: { item: TitleSummary }) {
   const { left, right } = useSafeAreaInsets();
   const resume = useStore(() => resumePoint(item.mediaType, item.id));
   const upright = height > width;
-  const path = (upright ? item.posterPath : item.backdropPath) ?? item.backdropPath ?? item.posterPath;
+  // The title goes on top of the picture, so not one that has it printed on, as most posters do.
+  const poster = upright ? item.plainPosterPath : null;
+  const path = poster ?? item.backdropPath ?? item.posterPath;
   const tall = upright ? Math.min(width * 1.32, height * 0.72) : Math.max(320, height * 0.8);
   return (
     <View style={{ minHeight: tall }}>
@@ -27,7 +29,7 @@ export function Hero({ item }: { item: TitleSummary }) {
         <>
           <Image source={imgUrl(path, "w300")} blurRadius={60} contentFit="cover" style={[styles.glow, { height: tall * 1.35 }]} />
           <Image
-            source={imgUrl(path, upright ? "w780" : "w1280")} contentFit="cover" contentPosition="top" transition={350}
+            source={imgUrl(path, upright ? "w780" : "w1280")} contentFit="cover" contentPosition={poster ? "top" : "center"} transition={350}
             style={[StyleSheet.absoluteFill, { height: tall }]}
           />
         </>

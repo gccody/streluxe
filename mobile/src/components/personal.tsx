@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Alert, TextInput, View } from "react-native";
 import { useRouter } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { TitleSummary } from "#shared/types";
 import { syncNow } from "#web/core/account";
 import { customizeRow, homeRows, surprise } from "#web/core/catalog";
@@ -18,6 +19,7 @@ import { paths } from "./cards";
 import { useStore } from "./hooks";
 import { Button, Chip, T } from "./ui";
 import { tell } from "./notice";
+import { PAD } from "@/theme";
 
 export function Lists({
   item,
@@ -121,6 +123,8 @@ export function Arrange() {
 export function HomeTools() {
   const router = useRouter();
   const ids = useStore(followed);
+  // The tab bar is at the side on some phones.
+  const { left, right } = useSafeAreaInsets();
   const [alerts, setAlerts] = useState<Release[]>([]);
   useEffect(() => {
     let stopped = false;
@@ -132,7 +136,7 @@ export function HomeTools() {
     };
   }, [ids]);
   return (
-    <View style={{ gap: 8, padding: 16 }}>
+    <View style={{ gap: 8, paddingVertical: 16, paddingLeft: left + PAD, paddingRight: right + PAD }}>
       <Button
         label="Play something"
         small
