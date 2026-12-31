@@ -60,7 +60,12 @@ adds, among others:
 | Containers | MKV, AVI, WMV/ASF, FLV, MPEG-TS and Ogg files |
 | Video | HEVC and H.264 in 10 bits without hardware support, AV1, VP9, MPEG-2, MPEG-4 ASP (Xvid), WMV, ProRes, Theora (Android only) |
 | Audio | DTS, TrueHD, AC-3, E-AC-3, Opus, Vorbis, FLAC, WMA |
-| Subtitles | ASS/SSA with their styling, SRT and image subtitles inside the file |
+| Subtitles | Embedded ASS/SSA, SRT and image subtitles, plus online WebVTT tracks during streaming |
+
+In **Audio & subtitles**, choose a language or **Off**. The app remembers the choice and
+uses the phone’s language for audio until you pick one. Online tracks marked **OpenSubtitles**
+are fetched on selection and removed from the temporary cache when the stream closes.
+Rebuild the native app for the new player command. Offline downloads do not include online tracks.
 
 It doesn't play anything protected by DRM.
 

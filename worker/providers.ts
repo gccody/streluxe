@@ -1,3 +1,4 @@
+import { audioCodes, languageCode } from "../shared/languages";
 import { ADDON_NAMES, resolveAddon, resolveSootio, type Addon } from "./addons";
 import type { Env } from "./env";
 import { filmAvailable, resolveFilm, type FilmProvider } from "./films";
@@ -30,6 +31,7 @@ export interface Episode {
 }
 
 export interface Candidate {
+  audioLanguages?: string[];
   source: string;
   provider: string;
   label: string;
@@ -369,7 +371,8 @@ async function resolvePunkflix(tmdb: number, ep: Episode | null): Promise<Candid
   const resolution = data.quality?.resolution;
   const dimensions = typeof resolution === "string" && resolution.match(/^(\d{3,4})x(\d{3,4})$/);
   const audio = Array.isArray(data.audio) ? data.audio : [];
-  const english = audio.some(track => /^(en|eng)$/i.test(track?.language ?? ""));
+  const audioLanguages = audioCodes(audio.map(track => track?.language));
+  const english = audioLanguages.includes("en");
   const uhd = english && dimensions && qualityHeight(Number(dimensions[1]), Number(dimensions[2])) >= 2160;
   // The local probe budget can cover just one offer per provider. Prefer
   // the browser-playable master and keep the MKV for compatible clients.
@@ -379,6 +382,7 @@ async function resolvePunkflix(tmdb: number, ep: Episode | null): Promise<Candid
       out.push({
         source: "punkflix",
         provider: PROVIDER_NAMES.punkflix,
+        audioLanguages,
         label: key === "remux" && uhd ? "Remux · English audio available" : key,
         url,
         headers: { Referer: referer },
@@ -424,10 +428,11 @@ async function resolveVidrock(tmdb: number, ep: Episode | null): Promise<Candida
     }
     if (!/^https?:\/\//i.test(plain)) continue;
     out.push({
-      english: (server.language ?? "").toLowerCase() === "english",
+      english: languageCode(server.language) === "en",
       candidate: {
         source: "vidrock",
         provider: PROVIDER_NAMES.vidrock,
+        audioLanguages: audioCodes([server.language]),
         label: name,
         url: plain,
         headers: { Referer: referer, Origin: "https://vidrock.net" },

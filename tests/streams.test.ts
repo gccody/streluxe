@@ -298,3 +298,15 @@ describe("optional browser providers", () => {
     }
   });
 });
+
+test("audio languages exclude subtitle renditions and unrelated audio groups", () => {
+  const playlist = `#EXTM3U
+#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="a",LANGUAGE="it"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",LANGUAGE="eng"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",LANGUAGE="es-419"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="Español"
+#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="orphan",LANGUAGE="fr"
+#EXT-X-STREAM-INF:RESOLUTION=1920x1080,AUDIO="a"
+video.m3u8`;
+  expect(parsePlaylistInfo(playlist, "https://example.test/master.m3u8", "").audioLanguages).toEqual(["en", "es"]);
+});

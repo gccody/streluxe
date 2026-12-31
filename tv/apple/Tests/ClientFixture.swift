@@ -59,7 +59,12 @@ private final class Fixture: URLProtocol {
             json = #"{"results":[\#(title)]}"#
         case "/api/title/tv/42":
             json = #"{"seasons":[{"seasonNumber":2,"name":"Season 2","episodeCount":12}],"nextAir":{"date":"2999-01-01","season":2,"episode":4}}"#
+        case "/api/stream/2/subtitles.json":
+            json = #"{"tracks":[{"language":"es","label":"Spanish","file":"123-\#(token)"},{"language":"en","label":"Bad","file":"../other"}]}"#
+        case "/api/stream/2/subtitles/123-\(token).json":
+            json = #"[{"start":1.25,"end":2,"text":"Hola"}]"#
         case "/api/watch/tv/42":
+            precondition(url.query?.contains("language=") == true)
             precondition(url.query?.contains("season=2&episode=3") == true)
             json = #"{"streams":[{"id":1,"format":"mkv"},{"id":2,"format":"hls"},{"id":3,"format":"mp4"}]}"#
         case "/api/account/cast":
@@ -135,6 +140,10 @@ struct Check {
         precondition(adjusted.map(\.end) == [20, 550, 600])
         let offers = try await client.streams(Selection(title: title, season: season.id, episode: 3))
         precondition(offers.map(\.id) == [2, 3])
+        let tracks = try await client.captions(offers[0])
+        precondition(tracks.count == 1 && tracks[0].language == "es")
+        let cues = try await client.cues(tracks[0], for: offers[0])
+        precondition(cues.first?.start == 1.25 && cues.first?.text == "Hola")
         for offer in offers {
             let url = try await client.grant(offer, account: account)
             precondition(url.pathExtension == (offer.id == 2 ? "m3u8" : "mp4"))

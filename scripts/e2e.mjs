@@ -42,8 +42,8 @@ try {
   assert.equal((await post("accept",{secret:"x".repeat(43)})).status,401);
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   const errors = [];
-  async function open() {
-    const page = await browser.newPage();
+  async function open(locale = "en-US") {
+    const page = await browser.newPage({ locale, timezoneId:"UTC" });
     page.on("pageerror", error => { errors.push(error); console.error(error); });
     await page.route("https://**/*", route => route.abort());
     return page;
@@ -64,7 +64,7 @@ try {
   await admin.getByLabel("Member name").fill("Alex");
   await button(admin,"Create invite").click();
   const link = await admin.getByLabel("Share this link privately").inputValue();
-  const member = await open();
+  const member = await open("es-MX");
   await member.setViewportSize({ width:375,height:812 });
   const key = await accept(member, link);
   assert.equal((await post("accept",{secret:link.split("=")[1]})).status,401);
@@ -179,10 +179,29 @@ try {
   const video = join(state,"test.webm");
   execFileSync("ffmpeg",["-v","error","-f","lavfi","-i","color=c=blue:s=160x90:r=8:d=180","-c:v","libvpx","-threads","2",video]);
   const stream = { source:"fixture", provider:"Fixture", label:"Test", format:"webm", quality:720, qualityLabel:"720p" };
-  await member.route("**/api/watch/**", route => route.fulfill({ json:{ streams:[
-    { ...stream, id:1, playUrl:"/api/stream/1" },{ ...stream, id:2, playUrl:"/api/stream/2" }
-  ],errors:[] } }));
-  await member.route("**/api/stream/1", route => route.fulfill({status:503,body:"Unavailable"}));
+  let attemptedSpanish = false;
+  await member.route("**/api/watch/**", route => {
+    const params = new URL(route.request().url()).searchParams;
+    assert.equal(params.get("language"), "es");
+    assert.equal(params.has("fast"), false);
+    return route.fulfill({ json:{ streams:[
+      { ...stream, id:2, audioLanguages:["en"], playUrl:"/api/stream/2" },
+      { ...stream, id:1, audioLanguages:["en","es"], playUrl:"/api/stream/1" },
+    ],errors:[] } });
+  });
+  await member.route("**/api/stream/1", route => {
+    attemptedSpanish = true;
+    return route.fulfill({status:503,body:"Unavailable"});
+  });
+  const subtitle = "42-" + "s".repeat(43);
+  let downloads = 0;
+  await member.route("**/api/stream/2/subtitles.json", route => route.fulfill({json:{tracks:[
+    {language:"es",label:"Spanish · OpenSubtitles",file:subtitle,iso3:"spa"},
+  ]}}));
+  await member.route("**/api/stream/2/subtitles/*.vtt", route => {
+    downloads++;
+    return route.fulfill({contentType:"text/vtt",body:"WEBVTT\n\n00:00:00.000 --> 00:02:59.000\nHola\n\n"});
+  });
   const file = readFileSync(video);
   const serveClip = route => {
     const start = Number(route.request().headers().range?.match(/bytes=(\d+)/)?.[1] ?? 0);
@@ -211,6 +230,16 @@ try {
   assert.equal(await member.evaluate(() => performance.getEntriesByName("streluxe:play-to-playing").length),1);
   const startup = await member.evaluate(() => performance.getEntriesByName("streluxe:play-to-playing")[0].duration);
   assert.ok(startup < 10000, "Synthetic fallback took " + startup + " ms");
+  assert.ok(attemptedSpanish);
+  await member.locator("video track[srclang=es]").waitFor({state:"attached"});
+  assert.equal(downloads,0);
+  await member.keyboard.press("c");
+  await member.locator(".player-subtitles").getByText("Hola").waitFor();
+  assert.equal(downloads,1);
+  await member.keyboard.press("c");
+  await member.locator(".player-subtitles").getByText("Hola").waitFor({state:"hidden"});
+  await member.keyboard.press("c");
+  console.log("Spanish audio priority, fallback and on-demand subtitle toggle passed");
   await button(member,"Skip recap").click();
   await button(member,"Skip intro").click();
   await member.waitForFunction(() => document.querySelector("video")?.currentTime >= 20);
@@ -236,6 +265,7 @@ try {
   await member.goto(origin + "/");
   await button(member,"Resume from another device").click();
   await member.waitForURL(origin + "/watch/tv/1396/1/1");
+  await member.locator(".player.is-ready .player-subtitles").getByText("Hola").waitFor();
   await member.waitForFunction(() => document.querySelector("video")?.currentTime >= 64);
   await member.keyboard.press("ArrowDown");
   await member.waitForSelector("[data-do=toggle]:focus");
@@ -281,6 +311,7 @@ try {
         DEFAULT_MEDIA_RECEIVER_APP_ID:"default",
         MediaInfo:class { constructor(contentId,contentType) { Object.assign(this,{contentId,contentType}); } },
         LoadRequest:class { constructor(media) { this.media = media; } },
+        Track:class { constructor(trackId,type) { Object.assign(this,{trackId,type}); } },
         SeekRequest:class {},
       },
     };
@@ -300,6 +331,7 @@ try {
   await member.getByRole("heading",{name:"Playing on Test TV"}).waitFor();
   const cast = await member.evaluate(() => ({...window.castFixture.media,at:window.castFixture.at}));
   assert.equal(cast.contentType,"video/webm");
+  assert.equal(cast.tracks[0].trackContentId,new URL("subtitles/" + subtitle + ".vtt",cast.contentId).href);
   assert.equal(new URL(cast.contentId).origin,origin);
   assert.match(new URL(cast.contentId).pathname,/^\/api\/cast\/[\w-]{43}\/video\.webm$/);
   assert.ok(cast.at >= beforeSeek+9);
@@ -366,6 +398,7 @@ try {
   assert.equal((await memberPost("family",{kids:"child",pin:"1234",allowed:[]})).status(),200);
   assert.equal((await member.request.get(origin+"/api/watch/movie/1")).status(),403);
   assert.equal((await member.request.get(origin+"/api/stream/1")).status(),403);
+  assert.equal((await member.request.get(origin+"/api/stream/1/subtitles.json")).status(),403);
   assert.equal((await memberPost("profile",{profile:"main",pin:"3333"})).status(),403);
   await member.goto(origin+"/");
   await member.getByLabel("Parent PIN").fill("1234");

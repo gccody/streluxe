@@ -10,7 +10,7 @@ export const ADDON_NAMES = {
 };
 export type Addon = keyof typeof ADDON_NAMES;
 
-const languages = encodeURIComponent(JSON.stringify({ multi: "on", en: "on", de: "on", tr: "on" }));
+const languages = encodeURIComponent(JSON.stringify({ multi: "on", en: "on", es: "on", de: "on", tr: "on" }));
 // Limit upstream fan-out. The unconfigured Plavio lookup often exceeds the Worker budget.
 const plavioSources = {
   source_MoviesBazar: "on", source_MultiMovies: "on", source_Cinejoy: "on",
@@ -114,6 +114,7 @@ export async function resolveAddon(source: Addon, tmdb: number, ep: Episode | nu
     for (const [group, label] of [
       ["allmovieland-allmovieland-en", "AllMovieLand · English"],
       ["filmizip-abstream-multi", "FilmiZip · AbStream"],
+      ["allmovieland-allmovieland-es", "AllMovieLand · Spanish"],
       ["allmovieland-allmovieland-hi", "AllMovieLand · Hindi"],
       ["allmovieland-allmovieland-ta", "AllMovieLand · Tamil"],
       ["allmovieland-allmovieland-te", "AllMovieLand · Telugu"],
@@ -169,7 +170,7 @@ export async function resolveAddon(source: Addon, tmdb: number, ep: Episode | nu
         continue;
       }
       if (/^https:\/\/img1\.(?:hscow|fcxmb)\.com\/hls(?:_mps)?\/[a-f0-9]+\/\d+\/index_\d+\.m3u8(?:\?\S+)?$/.test(url)) {
-        const language = typeof title === "string" && title.match(/ · (English|Hindi|Telugu|Tamil|Kannada|OST)$/)?.[1];
+        const language = typeof title === "string" && title.match(/ · (English|Spanish|Hindi|Telugu|Tamil|Kannada|OST)$/)?.[1];
         if (language) add(url, "MultiMovies · " + language, {
           Origin: "https://vidrock.to", Referer: "https://vidrock.to/",
         }, quality(title));

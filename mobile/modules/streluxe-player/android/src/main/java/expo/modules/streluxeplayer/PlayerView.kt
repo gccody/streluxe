@@ -328,6 +328,11 @@ class PlayerView(context: Context, appContext: AppContext) : ExpoView(context, a
     ask { if (type == "video" && resting != null) resting = value else setPropertyString(property, value) }
   }
 
+  fun addSubtitle(attempt: Int, path: String, label: String, language: String) {
+    if (source?.id != attempt || !ready) return
+    ask { command(arrayOf("sub-add", path, "select", label, language)) }
+  }
+
   fun setSubtitleScale(scale: Double) = ask { setPropertyDouble("sub-scale", scale) }
 
   fun setFill(fill: Boolean) = ask { setPropertyDouble("panscan", if (fill) 1.0 else 0.0) }

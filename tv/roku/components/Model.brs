@@ -79,8 +79,7 @@ function watchPath(title as object, season as integer, episode as integer, runti
     return path
 end function
 
-' The sources this player can show, the best one first. Dubbed ones, and HEVC on players that
-' can't decode it, only get their turn when nothing else works.
+' The Worker orders current offers by language. Only older sites need the label fallback.
 function playable(data as object, hevc = true as boolean) as object
     dubbed = CreateObject("roRegex", " · (Portuguese|German|Turkish|Hindi|Tamil|Telugu|Kannada)( / (English|Hindi))?$", "")
     heavy = CreateObject("roRegex", "\b(hevc|h[. ]?265|x265)\b", "i")
@@ -89,7 +88,7 @@ function playable(data as object, hevc = true as boolean) as object
         for each stream in data.streams
             if type(stream) = "roAssociativeArray" and numberOrZero(stream.id) > 0 and (stream.format = "hls" or stream.format = "mp4")
                 rank = 0
-                if dubbed.isMatch(textOr(stream.label)) then rank = 1
+                if stream.audioLanguages = invalid and dubbed.isMatch(textOr(stream.label)) then rank = 1
                 if not hevc and stream.format = "mp4" and heavy.isMatch(textOr(stream.label)) then rank = 2
                 ranked[rank].push(stream)
             end if
@@ -98,6 +97,19 @@ function playable(data as object, hevc = true as boolean) as object
     result = []
     for each group in ranked
         result.append(group)
+    end for
+    return result
+end function
+
+function captionTracks(url as string, offers as dynamic) as object
+    result = []
+    if type(offers) <> "roArray" then return result
+    valid = CreateObject("roRegex", "^[0-9]{1,15}-[a-zA-Z0-9_-]{43}$", "")
+    base = left(url, url.instr("/video.")) + "/subtitles/"
+    for each track in offers
+        if type(track) = "roAssociativeArray" and valid.isMatch(textOr(track.file))
+            result.push({language: textOr(track.iso3), description: textOr(track.label), trackName: base + track.file + ".srt"})
+        end if
     end for
     return result
 end function

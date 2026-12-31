@@ -20,6 +20,10 @@ paired Apple TV or tvOS simulator. It has no third-party dependencies.
 4. Open **Account** to sign out. If the site is unreachable at launch,
    **Forget this session** removes the local session only.
 
+Sources with audio matching the Apple TV language are tried first. During playback, open
+**Online subtitles** in the transport bar to choose an available language or **Off**.
+This setting carries over to the next video. AVKit handles embedded captions separately.
+
 The site must have the [casting API](../../docs/casting.md) and its database migration.
 The app requests temporary playback links for HLS and MP4. It tries another source if
 AVKit rejects the first or waits 18 seconds for data. A new link replaces the previous

@@ -1,3 +1,4 @@
+import { audioCode, preferredAudio } from "./tracks";
 import type { Segment } from "./segments";
 import { fetchWatch } from "../core/api";
 import { markers, preferences, type Episode, type Markers } from "../core/store";
@@ -51,8 +52,9 @@ export function skipPoint(r: PlayRequest, at: number, duration: number, segments
 let last = "";
 export function prepareNext(id: number, next: Episode | null, left: number) {
   if (!next || !(left > 0 && left <= 90) || !preferences().autoplayNext) return;
-  const key = [id, next.season, next.episode].join(":");
+  const language = audioCode(preferredAudio(preferences().audio));
+  const key = [id, next.season, next.episode, language].join(":");
   if (last === key) return;
   last = key;
-  void fetchWatch("tv", id, { ...next, fast: true }).catch(() => {});
+  void fetchWatch("tv", id, { ...next, language, fast: !language || language === "en" }).catch(() => {});
 }

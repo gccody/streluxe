@@ -1,3 +1,4 @@
+import { subtitleFile } from "./subtitles";
 import { base64UrlEncode, textToBytes } from "./crypto";
 import type { Env } from "./env";
 import { handleStreamProxy } from "./streams";
@@ -47,7 +48,7 @@ export async function receiver(request: Request, env: Env, path: string) {
   const empty = (status: number) => new Response(null, { status, headers: cors });
   if (request.method === "OPTIONS") return empty(204);
   if (!["GET", "HEAD"].includes(request.method)) return empty(405);
-  const match = /^\/api\/cast\/([\w-]{43})\/video\.(mp4|webm|m3u8)$/.exec(path);
+  const match = /^\/api\/cast\/([\w-]{43})\/(?:video\.(mp4|webm|m3u8)|subtitles\/([\w-]+\.(?:srt|vtt)))$/.exec(path);
   if (!match) return empty(404);
   const digest = await hash(match[1]!);
   const grant = await env.DB.prepare(`SELECT v.id,v.format,s.token_hash FROM cast_links c
@@ -55,16 +56,17 @@ export async function receiver(request: Request, env: Env, path: string) {
     JOIN accounts a ON a.id=s.account_id WHERE c.ticket_hash=? AND c.expires>unixepoch()
     AND s.expires>unixepoch() AND a.key_hash IS NOT NULL`)
     .bind(digest).first<{ id: number; format: string; token_hash: string }>();
-  if (!grant || extension(grant.format) !== match[2]) return empty(404);
+  if (!grant || (!match[3] && extension(grant.format) !== match[2])) return empty(404);
   // HLS child paths stay under this grant, signed separately from ordinary
   // playback. The receiver never needs the browser cookie or upstream headers.
-  const response = await handleStreamProxy(request, { ...env, STREAM_PROXY_SECRET: grant.token_hash + ":" + digest }, grant.id, path);
+  const response = match[3] ? await subtitleFile(grant.token_hash, grant.id, match[3])
+    : await handleStreamProxy(request, { ...env, STREAM_PROXY_SECRET: grant.token_hash + ":" + digest }, grant.id, path);
   if (!response.ok) {
     await response.body?.cancel();
     return empty(response.status);
   }
   const headers = new Headers(response.headers);
   for (const [k, v] of Object.entries(cors)) headers.set(k, v);
-  if (grant.format !== "hls") headers.set("Content-Type", "video/" + grant.format);
+  if (!match[3] && grant.format !== "hls") headers.set("Content-Type", "video/" + grant.format);
   return new Response(response.body, { status: response.status, headers });
 }

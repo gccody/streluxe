@@ -1,3 +1,5 @@
+import { subtitleList, subtitleFile } from "./subtitles";
+import { languageCode, orderByAudio } from "../shared/languages";
 import { fallbackSegments } from "./segments";
 import { receiver } from "./cast";
 import { resolutionMetric } from "./metrics";
@@ -146,6 +148,7 @@ async function handleApi(
     }
     const runtimeRaw = Number(url.searchParams.get("runtime") ?? "");
     const started = Date.now();
+    const language = languageCode(url.searchParams.get("language"));
     const data = await resolveWatch(env, {
       mediaType,
       tmdb: id,
@@ -153,12 +156,14 @@ async function handleApi(
       title: url.searchParams.get("title"),
       year: url.searchParams.get("year"),
       runtime: Number.isFinite(runtimeRaw) && runtimeRaw > 0 ? runtimeRaw : null,
-      fast: url.searchParams.get("fast") === "1",
+      fast: url.searchParams.get("fast") === "1" && (!language || language === "en"),
+      language,
       snapshot: url.searchParams.get("snapshot") === "1",
       force: url.searchParams.get("refresh") === "1",
       origin: url.origin,
       ctx,
     });
+    if (language) data.streams = orderByAudio(data.streams, language);
     if (!url.searchParams.has("snapshot")) {
       ctx.waitUntil(resolutionMetric(env.DB, data.cached, !!data.streams.length, Date.now() - started)
         .catch(() => console.warn("Could not record lookup")));
@@ -457,13 +462,23 @@ export default {
         if (!account) {
           return json({ error: "Sign in to continue." }, { status: 401, headers: { "Cache-Control": "no-store" } });
         }
-        const stream = /^\/api\/stream\/(\d+)$/.exec(path);
+        const stream = /^\/api\/stream\/(\d+)(?:\/subtitles(?:\.json|\/([\w.-]+)))?$/.exec(path);
         const watch = /^\/api\/watch\/(movie|tv)\/(\d+)$/.exec(path);
         if (account.kids && !account.adult && (watch || stream)) {
           const key = watch ? watch[1]+":"+Number(watch[2]) :
             await env.DB.prepare("SELECT media_type || ':' || tmdb_id AS title FROM streams WHERE id=?").bind(Number(stream![1])).first<string>("title");
           const allowed = await env.DB.prepare("SELECT allowed FROM family WHERE account_id=?").bind(account.id).first<string>("allowed");
           if (!key || !allowed || !JSON.parse(allowed).includes(key)) return json({error:"This title needs parental approval."},{status:403});
+        }
+        if (stream && path.includes("/subtitles")) {
+          if (request.method !== "GET") return json({ error: "GET required" }, { status: 405 });
+          const session = (await sessionHash(request))!;
+          const id = Number(stream[1]);
+          const result = stream[2] ? await subtitleFile(session, id, stream[2])
+            : await subtitleList(env, session, id, (key, load) => cached(ctx, key, 3600, load));
+          result.headers.set("Cache-Control", "private, no-store");
+          result.headers.set("X-Content-Type-Options", "nosniff");
+          return result;
         }
         // Without a configured proxy secret, bind playlist signatures to this session.
         const streamEnv = stream && !env.STREAM_PROXY_SECRET

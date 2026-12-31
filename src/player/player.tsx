@@ -30,7 +30,7 @@ import {
 import { connectSubtitles, type Subtitles } from "./subtitles";
 import { resolveSources } from "./resolution";
 import { freshOffers, type Continuation } from "../../shared/recovery";
-import { closest, trackNames, type Track } from "./tracks";
+import { preferredAudio, closest, trackNames, type Track } from "./tracks";
 import { imgUrl } from "../components/ui";
 
 /** The full-screen player: finds the streams of a title and plays the best one that works. */
@@ -145,7 +145,8 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
     streams: () => streams,
     partial: () => !!response?.partial,
     refresh: (retry) => { if (request) void load(request, true, retry); },
-    clearTracks: () => { silent.clear(); },
+    clearTracks: () => { silent.clear(); subtitles?.clear(); },
+    loadTracks: id => subtitles?.load(id),
     updateOptions: () => {
       const current = streams[playback.activeIndex];
       el("cast").hidden = !window.isSecureContext || !current || !castType(current);
@@ -468,6 +469,7 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
       cast: (
         <CastDialog
           stream={stream.id}
+          captions={subtitles?.external()}
           skip={(at, duration) => request && skipPoint(request, at, duration, segments)}
           type={type}
           at={media.currentTime}
@@ -519,7 +521,7 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
   /** The language picked before; the stream decides if it doesn't have that one. */
   function preferSound(): void {
     const { tracks, chosen, choose } = sound();
-    const index = closest(tracks, preferences().audio);
+    const index = closest(tracks, preferredAudio(preferences().audio));
     if (index >= 0 && index !== chosen && !silent.has(index)) choose(index);
     paintLanguages();
   }
@@ -820,7 +822,8 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
       scrub: value => { scrubbing = value; }, scrubbing: () => scrubbing,
     });
     const media = video()!;
-    subtitles = connectSubtitles(media, el("subtitlesTop"), el("subtitles"), paintLanguages);
+    subtitles = connectSubtitles(media, el("subtitlesTop"), el("subtitles"), paintLanguages,
+      () => host.tell("These subtitles couldn’t be loaded."));
     const { audioTracks } = media as SafariVideo;
     audioTracks?.addEventListener("addtrack", preferSound);
     audioTracks?.addEventListener("change", paintLanguages);

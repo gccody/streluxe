@@ -95,6 +95,7 @@ export interface TitleDetail extends TitleSummary {
 export type StreamFormat = "hls" | "mp4" | "webm" | "mkv" | "file";
 
 export interface WatchStream {
+  audioLanguages?: string[];
   id: number;
   source: string;
   provider: string;
@@ -146,4 +147,12 @@ export interface ListSource {
 
 export interface ApiError {
   error: string;
+}
+
+export interface SubtitleOffer {
+  language: string;
+  iso3: string;
+  label: string;
+  /** Signed basename on this stream, without a file extension. */
+  file: string;
 }

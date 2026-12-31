@@ -56,6 +56,9 @@ class PlayerModule : Module() {
       AsyncFunction("selectTrack") { view: PlayerView, type: String, id: Int ->
         view.selectTrack(type, id)
       }.runOnQueue(Queues.MAIN)
+      AsyncFunction("addSubtitle") { view: PlayerView, attempt: Int, path: String, label: String, language: String ->
+        view.addSubtitle(attempt, path, label, language)
+      }.runOnQueue(Queues.MAIN)
       AsyncFunction("setSubtitleScale") { view: PlayerView, scale: Double ->
         view.setSubtitleScale(scale)
       }.runOnQueue(Queues.MAIN)

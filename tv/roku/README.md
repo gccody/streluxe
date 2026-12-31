@@ -44,6 +44,10 @@ fonts and images in this directory, and nothing else.
    prefer the highest quality over a fast start, and sign out. Signing out revokes
    the session on the server if it can be reached, and clears it from the Roku.
 
+Sources with audio matching your saved preference or Roku language appear first.
+Press **✱** during video playback to select a caption track. Online tracks are marked
+**OpenSubtitles** and use the same temporary link as the video.
+
 Playback supports MP4 and HLS with codecs your Roku can decode. The player tries
 the next compatible source on an error or after 22 seconds waiting for playback.
 Family accounts stay in child mode. Manage approved titles on the website.

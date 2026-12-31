@@ -134,7 +134,9 @@ end function
 ' for the next episode, whose sources are looked up before they are needed.
 function findSources(item as object, season as integer, episode as integer, again = false as boolean) as object
     key = titleKey(item)
-    place = key + " " + partKey(season, episode)
+    language = textOr(dictionary(savedView().prefs.audio).language)
+    if language = "" then language = CreateObject("roDeviceInfo").getCurrentLocale()
+    place = key + " " + partKey(season, episode) + " " + language
     now = m.clock.totalMilliseconds()
     for i = m.lookups.count() - 1 to 0 step -1
         known = m.lookups[i]
@@ -147,6 +149,7 @@ function findSources(item as object, season as integer, episode as integer, agai
     runtime = 0
     if m.details[key] <> invalid then runtime = numberOrZero(m.details[key].runtime)
     lookup = {place: place, path: watchPath(item, season, episode, runtime), sources: [], status: 0, looking: true, looks: 0, turn: 0, used: false, at: now, waiting: invalid}
+    lookup.path += "&language=" + language.encodeUriComponent()
     m.lookups.push(lookup)
     way = "&fast=1"
     ' Who prefers the highest quality waits for the complete list.
@@ -232,6 +235,9 @@ sub grantWaiting(lookup as object)
         lookup.waiting = invalid
         lookup.used = true
         source = lookup.sources[call.params.index]
+        ' Roku needs the caption list before assigning Video.content. Bound the wait and
+        ' request it in parallel with the grant. The TV downloads only the selected file.
+        fetch({call: call, path: "/api/stream/" + source.id.toStr() + "/subtitles.json", done: subtitlesRead, seconds: 4})
         fetch({call: call, source: source, path: "/api/account/cast", body: {account: m.account.id, stream: source.id}, done: sourceOpened})
     else if not lookup.looking
         lookup.waiting = invalid
@@ -242,7 +248,20 @@ end sub
 sub sourceOpened(job as object)
     url = ""
     if job.status = 200 and validGrant(job.data, m.site, job.source.format, CreateObject("roDateTime").asSeconds()) then url = job.data.url
-    answer(job.call, {status: job.status, url: url, format: job.source.format, over: false})
+    job.call.video = {status: job.status, url: url, format: job.source.format, over: false}
+    videoReady(job.call)
+end sub
+
+sub subtitlesRead(job as object)
+    job.call.tracks = []
+    if job.status = 200 and type(job.data.tracks) = "roArray" then job.call.tracks = job.data.tracks
+    videoReady(job.call)
+end sub
+
+sub videoReady(call as object)
+    if call.video = invalid or call.tracks = invalid then return
+    if call.video.url <> "" then call.video.captions = captionTracks(call.video.url, call.tracks)
+    answer(call, call.video)
 end sub
 
 ' The viewer left: whatever address is still open closes.

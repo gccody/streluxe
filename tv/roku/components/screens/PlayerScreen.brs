@@ -109,7 +109,7 @@ sub sourceFound(event as object)
     m.request = invalid
     result = event.getData()
     if result.url <> ""
-        startVideo(result.url, result.format)
+        startVideo(result.url, result.format, result.captions)
     else if result.over
         fail(result.status)
     else
@@ -128,9 +128,10 @@ end sub
 
 ' ---------- The video ----------
 
-sub startVideo(url as string, format as string)
+sub startVideo(url as string, format as string, captions as object)
     m.content = CreateObject("roSGNode", "ContentNode")
     m.content.setFields({title: m.item.title, url: url, streamFormat: format, playStart: m.place})
+    if captions.count() > 0 then m.content.subtitleTracks = captions
     if m.episode > 0 then m.content.secondaryTitle = episodeText(m.season, m.episode)
     m.status.text = "Starting"
     if m.place > 0 then m.status.text = "Resuming at " + clockText(m.place)

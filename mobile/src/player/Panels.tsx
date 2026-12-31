@@ -1,7 +1,8 @@
+import { sourceLabel } from "#shared/languages";
 import { Pressable, ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { NativeTrack } from "streluxe-player";
-import type { TitleDetail } from "#shared/types";
+import type { SubtitleOffer, TitleDetail } from "#shared/types";
 import { preferences, SUBTITLE_SIZES, type Episode, type SubtitleSize } from "#web/core/store";
 import { trackNames } from "#web/player/tracks";
 import { plural } from "#web/components/ui";
@@ -23,6 +24,7 @@ export interface PanelActions {
   search(): void;
   speed(speed: number): void;
   audio(track: NativeTrack): void;
+  external: { choose(offer: SubtitleOffer): void; offers: SubtitleOffer[] };
   subtitles(track: NativeTrack | null): void;
   subtitleSize(size: SubtitleSize): void;
   picture(track: NativeTrack): void;
@@ -83,6 +85,9 @@ export function Panel({ name, state, detail, playing, actions }: {
                 const track = texts[index]!;
                 return <Choice key={track.id} label={label} active={!!track.selected} onPress={() => actions.subtitles(track)} />;
               })}
+              {actions.external.offers.map(offer => (
+                <Choice key={offer.file} label={offer.label} active={false} onPress={() => actions.external.choose(offer)} />
+              ))}
             </Section>
             {texts.length > 0 && (
               <Section title="Subtitle size">
@@ -125,7 +130,7 @@ export function Panel({ name, state, detail, playing, actions }: {
                   <T kind="label" style={styles.quality}>{stream.qualityLabel}</T>
                   <View style={styles.flex}>
                     <T kind="label" numberOfLines={1}>{stream.provider}</T>
-                    {stream.label !== "" && <T kind="small" numberOfLines={2}>{stream.label}</T>}
+                    {sourceLabel(stream) !== "" && <T kind="small" numberOfLines={2}>{sourceLabel(stream)}</T>}
                   </View>
                   <T kind="small">{stream.format.toUpperCase()}</T>
                 </Pressable>

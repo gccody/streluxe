@@ -1,3 +1,4 @@
+import { useSubtitles } from "@/player/subtitles";
 import { NavigationBar } from "expo-navigation-bar";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as ScreenOrientation from "expo-screen-orientation";
@@ -114,6 +115,7 @@ function Player({ params }: { params: Params }) {
   }, []);
   const state = useSyncExternalStore(player.subscribe, player.getState);
   const { phase, position, duration, paused } = state;
+  const external = useSubtitles(native, state);
   const next = following();
   const markKey = episodeKey(request);
   const times = useStore(()=>markers(markKey));
@@ -240,7 +242,9 @@ function Player({ params }: { params: Params }) {
     search: () => { player.retry(); setPanel(null); },
     speed: (speed) => { setPreferences({ speed }); void native.current?.setSpeed(speed); },
     audio: (track) => { setPreferences({ audio: describeTrack(track) }); void native.current?.selectTrack("audio", track.id); },
+    external,
     subtitles: (track) => {
+      external.cancel();
       setPreferences(track ? { subtitles: describeTrack(track), subtitlesOn: true } : { subtitlesOn: false });
       void native.current?.selectTrack("sub", track?.id ?? 0);
     },

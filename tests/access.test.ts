@@ -9,12 +9,15 @@ import type { WatchStream } from "../shared/types";
 // Exercise the actual SQL and unique constraints with an isolated SQLite database.
 async function database() {
   const db = new Database(":memory:");
-  for (const file of ["0001_init", "0002_accounts", "0003_metrics","0004_playback","0005_family","0006_cast","0007_device_sign_in"]) {
+  for (const file of ["0001_init", "0002_accounts", "0003_metrics","0004_playback","0005_family","0006_cast","0007_device_sign_in","0008_audio_languages"]) {
     db.exec(await Bun.file(import.meta.dir + "/../migrations/" + file + ".sql").text());
   }
   const prepare = (sql: string, args: any[] = []) => ({
     bind: (...values: any[]) => prepare(sql, values),
-    first: async () => db.query(sql).get(...args),
+    first: async (column?: string) => {
+      const row = db.query(sql).get(...args) as Record<string, unknown> | null;
+      return column ? row?.[column] ?? null : row;
+    },
     all: async () => ({ results: db.query(sql).all(...args) }),
     run: async () => ({ meta: db.query(sql).run(...args) }),
   });
@@ -65,7 +68,7 @@ test("an early verified offer plays while another provider is outstanding", asyn
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const url = String(input instanceof Request ? input.url : input);
     if (url.startsWith("https://resolver.test/vidcore/")) return new Response("https://moon.goldenkite.top/vd/test/master.m3u8");
-    if (url.startsWith("https://moon.goldenkite.top/")) return new Response("#EXTM3U\n#EXTINF:3000,\nfilm.ts");
+    if (url.startsWith("https://moon.goldenkite.top/")) return new Response('#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",LANGUAGE="spa"\n#EXTINF:3000,\nfilm.ts');
     if (url.startsWith("https://resolver.test/vidnest/")) {
       await slow;
       finished = true;
@@ -81,11 +84,13 @@ test("an early verified offer plays while another provider is outstanding", asyn
     expect(first.partial).toBe(true);
     expect(finished).toBe(false);
     expect(first.streams[0]?.source).toBe("vidcore");
+    expect(first.streams[0]?.audioLanguages).toEqual(["es"]);
     release();
     await Promise.all(tasks);
     const full = await resolveWatch(env,{...params,snapshot:true});
     expect(full.partial).toBe(false);
     expect(full.streams.length).toBe(2);
+    expect(full.streams.find(s => s.source === "vidcore")?.audioLanguages).toEqual(["es"]);
     expect(full.streams.map(s => s.id)).toContain(first.streams[0]!.id);
   } finally {
     release();
@@ -214,7 +219,7 @@ async function signedIn() {
       body: JSON.stringify({account:"me", ...body}),
     }), env, {} as ExecutionContext);
   const cookie = (await post("login", {secret})).headers.get("set-cookie")!.split(";")[0]!;
-  return {db, post, cookie};
+  return {db, env, post, cookie};
 }
 
 test("TV checkpoints share profile revisions, preserve other episodes and honor child access", async () => {
@@ -284,4 +289,64 @@ test("device codes require approval and private proof, expire, and can only be r
   await post("logout",{},cookie);
   expect((await post("pair-poll",{proof:revoked.proof})).status).toBe(410);
   db.close();
+});
+
+test("cached sources are ranked for each client and caption files require title access or a valid grant", async () => {
+  const { db, env, post, cookie } = await signedIn();
+  const origin = "https://watch.example";
+  const get = (path: string, session = cookie) => worker.fetch(new Request(new URL(path, origin),
+    { headers: { Cookie: session } }), env, { waitUntil() {} } as unknown as ExecutionContext);
+  db.exec(`INSERT INTO streams (media_key,media_type,tmdb_id,season,episode,source,provider,format,url,quality,audio_languages,checked_at,created_at,updated_at)
+    VALUES ('tv:42:2:3','tv',42,2,3,'first','One','mp4','https://fixture.test/a',2160,'["en"]',1,1,1),
+           ('tv:42:2:3','tv',42,2,3,'second','Two','hls','https://fixture.test/b',720,'["es"]',1,1,1)`);
+  const original = globalThis.fetch;
+  const file = "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/4321";
+  const calls: string[] = [];
+  globalThis.fetch = (async (input: string, init: RequestInit) => {
+    calls.push(input);
+    if (new Headers(init.headers).has("cookie")) throw Error("Session leaked");
+    if (input === "https://cno.to/api/tv/42") return Response.json({ id:42, type:"tv", imdbId:"tt1234567" });
+    if (input === "https://opensubtitles-v3.strem.io/subtitles/series/tt1234567:2:3.json") {
+      return Response.json({ subtitles: [
+        { lang:"eng", season:2, episode:4, url:file },
+        { lang:"fra", season:2, episode:3, url:"https://invalid.test/file/1" },
+        { lang:"spa", season:2, episode:3, url:file },
+        { lang:"es", season:2, episode:3, url:file+"1" },
+      ] });
+    }
+    if (input === file) return new Response("1\r\n00:00:01,250 --> 00:00:03,000\r\n<i>Hola</i>\r\n\r\n2\ninvalid");
+    throw Error("unexpected URL");
+  }) as typeof fetch;
+  try {
+    for (const [locale, first] of [["es-MX",2],["en-US",1]]) {
+      const response = await get("/api/watch/tv/42?season=2&episode=3&snapshot=1&language=" + locale);
+      expect((await response.json() as {streams:WatchStream[]}).streams[0]?.id).toBe(first);
+    }
+    const path = "/api/stream/2/subtitles";
+    expect((await get(path+".json", "")).status).toBe(401);
+    expect(calls).toEqual([]);
+    const { tracks } = await (await get(path+".json")).json() as {tracks: {file:string}[]};
+    expect(tracks).toHaveLength(1);
+    expect(tracks[0]).toMatchObject({language:"es",iso3:"spa"});
+    expect(calls).toHaveLength(2);
+    const name = tracks[0]!.file;
+    expect((await get(path+"/"+name.replace("4321-", "321-")+".vtt")).status).toBe(404);
+    expect((await get("/api/stream/1/subtitles/"+name+".vtt")).status).toBe(404);
+    expect(await (await get(path+"/"+name+".vtt")).text()).toBe("WEBVTT\n\n00:00:01.250 --> 00:00:03.000\nHola\n\n");
+    expect(await (await get(path+"/"+name+".json")).json()).toEqual([{start:1.25,end:3,text:"Hola"}]);
+    const { url } = await (await post("cast", {stream:2}, cookie)).json() as { url:string };
+    const srt = new URL("subtitles/"+name+".srt",url).href;
+    expect(await (await get(srt, "")).text()).toBe("1\n00:00:01,250 --> 00:00:03,000\nHola\n\n");
+    await post("cast", {stream:null}, cookie);
+    expect((await get(srt, "")).status).toBe(404);
+    globalThis.fetch = (async () => new Response(null, { status:503 })) as typeof fetch;
+    expect(await (await get(path+".json")).json()).toEqual({tracks:[]});
+    expect((await get(path+"/"+name+".vtt")).status).toBe(404);
+    db.exec("INSERT INTO family VALUES ('me','salt','pin','child','[]',0,0)");
+    expect((await get(path+".json")).status).toBe(403);
+    expect((await get(path+"/"+name+".vtt")).status).toBe(403);
+  } finally {
+    globalThis.fetch = original;
+    db.close();
+  }
 });

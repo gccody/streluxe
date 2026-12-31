@@ -1,3 +1,5 @@
+import type { SubtitleOffer } from "../../shared/types";
+import { externalSubtitles } from "./external";
 import { preferences, setPreferences } from "../core/store";
 import { closest } from "./tracks";
 
@@ -9,6 +11,9 @@ import { closest } from "./tracks";
 
 export interface Subtitles {
   tracks(): TextTrack[];
+  load(stream: number): void;
+  clear(): void;
+  external(): { tracks: SubtitleOffer[]; selected: number };
   /** Which of them is on; -1 for none. */
   chosen(): number;
   /** Turn one of them on and remember that; -1 turns them off. */
@@ -37,6 +42,7 @@ export function connectSubtitles(
   top: HTMLElement,
   bottom: HTMLElement,
   onChange: () => void,
+  onError: () => void,
 ): Subtitles {
   let current: TextTrack | undefined;
   /** Set while something else shows the picture: the iPhone's own player, or a floating window. */
@@ -118,5 +124,43 @@ export function connectSubtitles(
     });
   }
 
-  return { tracks, chosen, choose, toggle, drop: () => turnOn(-1) };
+  let lookup: AbortController | undefined;
+  const added = new Map<HTMLTrackElement, SubtitleOffer>();
+  function clear() {
+    lookup?.abort();
+    lookup = undefined;
+    for (const element of added.keys()) element.remove();
+    added.clear();
+    turnOn(-1);
+  }
+
+  function load(stream: number) {
+    if (lookup) return;
+    lookup = new AbortController();
+    const { signal } = lookup;
+    void externalSubtitles(stream, signal).then(offers => {
+      if (signal.aborted) return;
+      for (const offer of offers) {
+        const element = document.createElement("track");
+        element.kind = "subtitles";
+        element.label = offer.label;
+        element.srclang = offer.language;
+        element.src = `/api/stream/${stream}/subtitles/${offer.file}.vtt`;
+        element.onerror = () => {
+          if (signal.aborted) return;
+          if (current === element.track) onError();
+          added.delete(element);
+          element.remove();
+        };
+        added.set(element, offer);
+        media.append(element);
+      }
+    }).catch(() => { /* Embedded tracks still work without a directory. */ });
+  }
+
+  function external() {
+    return { tracks: [...added.values()], selected: [...added.keys()].findIndex(el => el.track === current) };
+  }
+
+  return { tracks, chosen, choose, toggle, load, clear, external, drop: () => turnOn(-1) };
 }

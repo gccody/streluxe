@@ -44,7 +44,7 @@ function browser(id: number) {
     el: () => ({ classList: { remove: noop, toggle: noop } }) as unknown as HTMLElement,
     streams: () => streams,
     mark: noop, paint: noop, wake: noop, paintTime: noop, paintPlaying: noop, seekTo: noop, preferSound: noop,
-    dropTrack: () => false, save: noop, partial: () => false, refresh: noop, clearTracks: noop, updateOptions: noop,
+    dropTrack: () => false, save: noop, partial: () => false, refresh: noop, clearTracks: noop, loadTracks: noop, updateOptions: noop,
   });
   playback.reset();
   playback.resume(0);
@@ -100,6 +100,9 @@ describe("browser playback", () => {
     const device = { canPlay: (type: string) => type === "video/webm" };
     expect(selectStreams([unsupported, playable], null, false, device)[0]).toBe(playable);
     expect(selectStreams([unsupported, playable], null, true, device)[0]).toBe(unsupported);
+    unsupported.audioLanguages = ["es"];
+    const spanish = { label: "", language: "es-MX" };
+    expect(selectStreams([unsupported, playable], spanish, false, device)[0]).toBe(playable);
   });
 });
 

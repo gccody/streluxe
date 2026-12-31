@@ -80,3 +80,58 @@ export const languageNames: Record<string, string> = {
   cy: "Welsh", cym: "Welsh", wel: "Welsh",
   zu: "Zulu", zul: "Zulu",
 };
+
+const codes = new Map<string, string>();
+export const bibliographic = new Map<string, string>();
+for (const [code, name] of Object.entries(languageNames)) {
+  const key = name.toLowerCase();
+  const base = codes.get(key) ?? code;
+  codes.set(key, base);
+  codes.set(code, base);
+  if (code.length === 3) bibliographic.set(base, code);
+}
+for (const [name, code] of Object.entries({
+  español: "es", espanol: "es", castellano: "es", latino: "es", português: "pt",
+  deutsch: "de", français: "fr", italiano: "it", türkçe: "tr", 日本語: "ja",
+  русский: "ru", العربية: "ar", 中文: "zh", pob: "pt", spl: "es",
+})) codes.set(name, code);
+
+/** Use the base language across device locales, ISO 639 codes and provider labels. */
+export function languageCode(value?: string | null): string {
+  if (typeof value !== "string") return "";
+  const name = value.trim().toLowerCase().replace(/\s*\([^)]*\)$/, "");
+  return codes.get(name) ?? codes.get(name.split(/[-_]/)[0]!) ?? "";
+}
+
+export function audioCodes(values: (string | undefined)[]): string[] {
+  return [...new Set(values.map(languageCode).filter(Boolean))];
+}
+
+interface Offer {
+  label: string;
+  audioLanguages?: string[];
+}
+
+/** Older cached offers and list sources may only identify audio in the label. */
+export function offerLanguages(offer: Offer): string[] {
+  if (offer.audioLanguages?.length) return audioCodes(offer.audioLanguages);
+  const suffix = offer.label.split(" · ").pop()!.replace(/ audio(?: available)?$/i, "");
+  if (suffix === offer.label && /^[a-z]{2,3}$/i.test(suffix)) return [];
+  return audioCodes(suffix.split(/\s*[/,+]\s*/));
+}
+
+export function sourceLabel(offer: Offer): string {
+  const named = offerLanguages({ label: offer.label });
+  const other = offerLanguages(offer).filter(code => !named.includes(code));
+  return [offer.label, other.map(code => languageNames[code]).join(" / ")].filter(Boolean).join(" · ");
+}
+
+export function orderByAudio<T extends Offer>(streams: T[], preferred: string): T[] {
+  function rank(offer: T) {
+    const audio = offerLanguages(offer);
+    if (preferred && audio.includes(preferred)) return -1;
+    return !audio.length || audio[0] === "en" ? 0 : 1;
+  }
+  return streams.map(stream => ({ stream, rank: rank(stream) }))
+    .sort((a, b) => a.rank - b.rank).map(({ stream }) => stream);
+}

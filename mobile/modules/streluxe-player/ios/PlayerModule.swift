@@ -60,6 +60,9 @@ public final class PlayerModule: Module {
       AsyncFunction("setSpeed") { (view: PlayerView, speed: Double) in view.setSpeed(speed) }
       /// `type` is mpv's: "audio", "sub" or "video"; 0 turns that kind off.
       AsyncFunction("selectTrack") { (view: PlayerView, type: String, id: Int) in view.selectTrack(type, id) }
+      AsyncFunction("addSubtitle") { (view: PlayerView, attempt: Int, path: String, label: String, language: String) in
+        view.addSubtitle(attempt, path, label, language)
+      }
       AsyncFunction("setSubtitleScale") { (view: PlayerView, scale: Double) in view.setSubtitleScale(scale) }
       AsyncFunction("setFill") { (view: PlayerView, fill: Bool) in view.setFill(fill) }
       AsyncFunction("enterPictureInPicture") { (view: PlayerView) in view.enterPictureInPicture() }

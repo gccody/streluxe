@@ -1,3 +1,4 @@
+import { audioCodes, languageCode, offerLanguages } from "../shared/languages";
 import type {
   MediaType,
   SourceError,
@@ -50,6 +51,7 @@ export interface ProbedStream extends Candidate {
 
 interface StreamRow {
   id: number;
+  audio_languages: string;
   media_key: string;
   media_type: MediaType;
   tmdb_id: number;
@@ -101,10 +103,11 @@ export function parsePlaylistInfo(
   bandwidth: number | null;
   duration: number | null;
   englishAudio: boolean;
+  audioLanguages: string[];
 } {
   const lines = text.split(/\r?\n/).map((line) => line.trim());
   const variants: { height: number; width: number; quality: number; bandwidth: number; audio?: string }[] = [];
-  const englishGroups = new Set<string>();
+  const audio = new Map<string, string[]>();
   let duration = 0;
   let hasMediaSegments = false;
   for (let i = 0; i < lines.length; i++) {
@@ -120,10 +123,14 @@ export function parsePlaylistInfo(
         bandwidth: Number(bandwidth?.[1] ?? 0),
         audio: attrs.match(/(?:^|,)AUDIO="([^"]+)"/)?.[1],
       });
-    } else if (line.startsWith("#EXT-X-MEDIA:") && /[:,]TYPE=AUDIO(?:,|$)/.test(line) &&
-        /[:,]LANGUAGE="(?:eng|en(?:-[\w-]+)?)"/i.test(line)) {
+    } else if (line.startsWith("#EXT-X-MEDIA:") && /[:,]TYPE=AUDIO(?:,|$)/.test(line)) {
       const group = line.match(/[:,]GROUP-ID="([^"]+)"/)?.[1];
-      if (group) englishGroups.add(group);
+      const code = languageCode(line.match(/[:,]LANGUAGE="([^"]+)"/)?.[1])
+        || languageCode(line.match(/[:,]NAME="([^"]+)"/)?.[1]);
+      if (group && code) {
+        if (!audio.has(group)) audio.set(group, []);
+        audio.get(group)!.push(code);
+      }
     } else if (line.startsWith("#EXTINF:")) {
       hasMediaSegments = true;
       const value = Number.parseFloat(line.slice("#EXTINF:".length));
@@ -132,6 +139,7 @@ export function parsePlaylistInfo(
   }
   variants.sort((a, b) => b.quality - a.quality || b.height - a.height || b.bandwidth - a.bandwidth);
   const best = variants[0];
+  const audioLanguages = audioCodes(best ? audio.get(best.audio ?? "") ?? [] : [...audio.values()].flat());
   // Prefer actual rendition dimensions over the add-on's advertised quality.
   const quality = best?.width ? best.quality :
     Math.max(best?.quality ?? 0, hintQuality, qualityFromUrl(url), parseQualityNumber(label));
@@ -141,7 +149,8 @@ export function parsePlaylistInfo(
     width: best?.width || null,
     bandwidth: best?.bandwidth || null,
     duration: hasMediaSegments && duration > 0 ? duration : null,
-    englishAudio: best ? !!best.audio && englishGroups.has(best.audio) : englishGroups.size > 0,
+    englishAudio: audioLanguages.includes("en"),
+    audioLanguages,
   };
 }
 
@@ -200,6 +209,7 @@ export async function probeCandidate(
     return {
       ...candidate,
       label,
+      audioLanguages: info.audioLanguages.length ? info.audioLanguages : offerLanguages(candidate),
       url: finalUrl,
       quality: info.quality,
       qualityLabel:
@@ -222,6 +232,7 @@ export async function probeCandidate(
   const verifyMkv = (candidate.source === "plavio" && formatHint === "mkv") || (ep && englishRemux(candidate));
   const rangeEnd = verifyMkv ? 16383 : atlas ? 1023 : verifyMp4 ? 11 : 0;
   let width = null, height = null;
+  let audioLanguages = offerLanguages(candidate);
   const res = await fetchWithTimeout(candidate.url, {
     headers: { ...candidate.headers, Range: `bytes=0-${rangeEnd}` },
     redirect: atlas || verifyMkv ? "error" : "follow",
@@ -246,7 +257,7 @@ export async function probeCandidate(
       await res.body?.cancel();
       throw new Error("Missing seekable MKV for the requested episode");
     }
-    ({ width, height } = englishUhdTracks(await res.arrayBuffer()));
+    ({ width, height, audioLanguages } = englishUhdTracks(await res.arrayBuffer()));
   } else if (verifyMp4) {
     const range = res.headers.get("content-range")?.match(/^bytes 0-(\d+)\/\d+$/);
     if (res.status !== 206 || Number(range?.[1]) !== rangeEnd) {
@@ -282,6 +293,7 @@ export async function probeCandidate(
     }
     return {
       ...candidate,
+      audioLanguages: info.audioLanguages.length ? info.audioLanguages : offerLanguages(candidate),
       url: finalUrl,
       quality: info.quality,
       qualityLabel:
@@ -316,6 +328,7 @@ export async function probeCandidate(
   }
   return {
     ...candidate,
+    audioLanguages,
     label: verifyMkv ? candidate.label + " HEVC · English audio available" : candidate.label,
     url: finalUrl,
     format,
@@ -464,8 +477,11 @@ async function collectAllCandidates(
  * Pick candidates for probing with fair coverage across sources: sort each
  * source's offers by hinted quality, then take one per source per round.
  */
-function selectProbeCandidates(candidates: Candidate[], limit: number): Candidate[] {
+function selectProbeCandidates(candidates: Candidate[], limit: number, preferred = ""): Candidate[] {
   if (candidates.length <= limit) return candidates;
+  const matches = (offer: Candidate) => Number(!!preferred && offerLanguages(offer).includes(preferred));
+  const priority = (a: Candidate, b: Candidate) =>
+    matches(b) - matches(a) || (b.hintQuality ?? 0) - (a.hintQuality ?? 0);
   const groups = new Map<string, Candidate[]>();
   for (const candidate of candidates) {
     const group = groups.get(candidate.source);
@@ -475,13 +491,11 @@ function selectProbeCandidates(candidates: Candidate[], limit: number): Candidat
   const ordered = [...groups.entries()]
     .map(([source, items]) => ({
       source,
-      items: items
-        .slice()
-        .sort((a, b) => (b.hintQuality ?? 0) - (a.hintQuality ?? 0)),
+      items: items.sort(priority),
     }))
     .sort(
       (a, b) =>
-        (b.items[0]?.hintQuality ?? 0) - (a.items[0]?.hintQuality ?? 0) ||
+        priority(a.items[0]!, b.items[0]!) ||
         a.source.localeCompare(b.source),
     );
   const out: Candidate[] = [];
@@ -574,6 +588,7 @@ async function titleMetadata(
 function rowToWatchStream(row: StreamRow): WatchStream {
   return {
     id: row.id,
+    audioLanguages: offerLanguages({ label: row.label, audioLanguages: JSON.parse(row.audio_languages ?? "[]") }),
     source: row.source,
     provider: row.provider,
     label: row.label,
@@ -635,11 +650,12 @@ async function storeResolvedStreams(
         `INSERT INTO streams
           (media_key, media_type, tmdb_id, season, episode, source, provider, label,
            quality, quality_label, format, url, headers, size, duration, bandwidth,
-           width, height, checked_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           width, height, checked_at, created_at, updated_at, audio_languages)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(media_key, source, url) DO UPDATE SET
            provider = excluded.provider,
            label = excluded.label,
+           audio_languages = excluded.audio_languages,
            quality = excluded.quality,
            quality_label = excluded.quality_label,
            format = excluded.format,
@@ -673,6 +689,7 @@ async function storeResolvedStreams(
         now,
         now,
         now,
+        JSON.stringify(offerLanguages(stream)),
       ),
     );
   }
@@ -856,6 +873,7 @@ export function parseProbePayload(body: unknown): ProbePayload {
       url: item.url,
       headers,
     };
+    if (Array.isArray(item.audioLanguages)) candidate.audioLanguages = audioCodes(item.audioLanguages);
     if (formatHint) candidate.formatHint = formatHint;
     if (typeof item.hintQuality === "number" && Number.isFinite(item.hintQuality)) {
       candidate.hintQuality = item.hintQuality;
@@ -994,8 +1012,8 @@ async function storeCatalogStreams(
         `INSERT OR IGNORE INTO streams
           (media_key, media_type, tmdb_id, season, episode, source, provider, label,
            quality, quality_label, format, url, headers, size, duration, bandwidth,
-           width, height, checked_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           width, height, checked_at, created_at, updated_at, audio_languages)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(
         media.key,
         media.mediaType,
@@ -1018,6 +1036,7 @@ async function storeCatalogStreams(
         now,
         now,
         now,
+        JSON.stringify(offerLanguages(candidate)),
       ),
     );
   }
@@ -1138,6 +1157,7 @@ export async function resolveWatch(
     year?: string | null;
     runtime?: number | null;
     force?: boolean;
+    language?: string;
     fast?: boolean;
     snapshot?: boolean;
     origin?: string | null;
@@ -1216,7 +1236,9 @@ export async function resolveWatch(
     params.mediaType,
     params.ep,
   );
-  if (catalog.candidates.length > 0 && !params.force) {
+  const preferred = params.language && params.language !== "en" ? params.language : "";
+  if (catalog.candidates.length > 0 && !params.force &&
+      (!preferred || catalog.candidates.some(c => offerLanguages(c).includes(preferred)))) {
     await storeCatalogStreams(env, media, catalog.candidates, now);
     const catalogKeys = new Set(
       catalog.candidates.map((candidate) => `${candidate.source}\u0000${candidate.url}`),
@@ -1240,7 +1262,8 @@ export async function resolveWatch(
   }
 
   // Stale resolved rows can still be tried immediately; refresh in background.
-  if (existing.length > 0 && !params.force) {
+  if (existing.length > 0 && !params.force && (!preferred || existing.some(row =>
+      rowToWatchStream(row).audioLanguages?.includes(preferred)))) {
     scheduleBackgroundResolution(env, params.ctx, media, backgroundParams);
     return {
       mediaType: params.mediaType,
@@ -1295,7 +1318,7 @@ export async function resolveWatch(
         tmdb: params.tmdb,
         ep: params.ep,
         runtime,
-        candidates: collected.candidates,
+        candidates: selectProbeCandidates(collected.candidates, MAX_PROBE_CANDIDATES, preferred),
         errors: collected.errors,
         resolvedAt,
         ttlSeconds: ttl,
@@ -1307,7 +1330,7 @@ export async function resolveWatch(
       if (!result) {
         const localCandidates = selectProbeCandidates(
           collected.candidates,
-          LOCAL_PROBE_LIMIT,
+          LOCAL_PROBE_LIMIT, preferred,
         );
         const { probed, errors: probeErrors } = await probeCandidates(
           localCandidates,

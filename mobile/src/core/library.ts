@@ -1,9 +1,10 @@
+import { audioCode, preferredAudio } from "#web/player/tracks";
 import { requireNativeModule } from "expo";
 import { DownloadTask, File, Paths, type DownloadTaskOptions } from "expo-file-system";
 import { Platform } from "react-native";
 import { viewer } from "#web/core/account";
 import { fetchWatch } from "#web/core/api";
-import { profiles, readHistory, saveProgress, titleKey } from "#web/core/store";
+import { preferences, profiles, readHistory, saveProgress, titleKey } from "#web/core/store";
 import { DownloadManager, BackgroundSaveError, videoKey, type DownloadIO, type DownloadRow, type Position } from "./downloads";
 import { deviceRead, deviceWrite, warnSync } from "./platform";
 import { onSessionChange, session } from "./session";
@@ -28,7 +29,7 @@ function device(index: string, server: string, cookie: string): DownloadIO {
   return {
     save: (rows) => deviceWrite(index, JSON.stringify(rows)),
     resolve: async ({ item, season, episode }, signal) =>
-      (await fetchWatch(item.mediaType, item.id, { title: item.title, year: item.year, season, episode, signal })).streams,
+      (await fetchWatch(item.mediaType, item.id, { language: audioCode(preferredAudio(preferences().audio)), title: item.title, year: item.year, season, episode, signal })).streams,
     free: () => Paths.availableDiskSpace,
     size: (name) => localFile(name).size || 0,
     remove(name) {

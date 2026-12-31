@@ -40,7 +40,7 @@ test("Masoko resolves both hosts once per title and limits relay URLs and header
   expect(results[1]?.url).toBe(relay.replace("abc", "ab"));
   expect(results[2]?.url).toBe(relay.replace("abc", "hi"));
   await resolveProvider("masoko", 1396, { season: 2, episode: 3 });
-  const config = encodeURIComponent(JSON.stringify({ multi: "on", en: "on", de: "on", tr: "on" }));
+  const config = encodeURIComponent(JSON.stringify({ multi: "on", en: "on", es: "on", de: "on", tr: "on" }));
   expect(urls).toEqual([
     `https://mc.masoko.net/${config}/stream/movie/tmdb:27205.json`,
     `https://mc.masoko.net/${config}/stream/series/tmdb:1396:2:3.json`,
@@ -81,7 +81,7 @@ test("Punkflix prioritizes English UHD HLS and checks the top rendition's audio 
   respond(data);
   const offers = await resolveProvider("punkflix", 27205, null);
   expect(offers).toMatchObject([
-    { url: stream.hls, hintQuality: 2160 }, { url: stream.remux, hintQuality: 2160 },
+    { url: stream.hls, hintQuality: 2160 }, { url: stream.remux, hintQuality: 2160, audioLanguages: ["hi", "en"] },
   ]);
   const master = `#EXTM3U
 #EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",LANGUAGE="en",URI="en.vtt"

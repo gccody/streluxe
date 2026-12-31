@@ -103,6 +103,7 @@ export interface WatchOptions {
   season?: number | null;
   episode?: number | null;
   refresh?: boolean;
+  language?: string;
   fast?: boolean;
   snapshot?: boolean;
   signal?: AbortSignal;
@@ -123,6 +124,7 @@ export function fetchWatch(
     params.set("season", String(options.season ?? 1));
     params.set("episode", String(options.episode ?? 1));
   }
+  if (options.language) params.set("language", options.language);
   if (options.fast) params.set("fast", "1");
   if (options.snapshot) params.set("snapshot", "1");
   if (options.refresh) params.set("refresh", "1");

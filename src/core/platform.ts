@@ -57,3 +57,7 @@ export function onReconnect(listener: () => void) {
   window.addEventListener("online", listener);
   return () => window.removeEventListener("online", listener);
 }
+
+export function deviceLanguage(): string {
+  return navigator.language || "en";
+}

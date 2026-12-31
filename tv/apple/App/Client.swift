@@ -155,6 +155,18 @@ struct SkipSegment: Equatable {
     }
 }
 
+struct Caption: Decodable, Equatable {
+    let file: String
+    let label: String
+    let language: String
+}
+
+struct CaptionCue: Decodable {
+    let start: Double
+    let end: Double
+    let text: String
+}
+
 struct Stream: Decodable {
     let id: Int
     let format: String
@@ -331,9 +343,23 @@ struct Client {
         await publish(primary + missing)
     }
 
+    func captions(_ stream: Stream) async throws -> [Caption] {
+        struct Directory: Decodable { let tracks: [Caption] }
+        let (data, _) = try await request("/api/stream/\(stream.id)/subtitles.json")
+        return try JSONDecoder().decode(Directory.self, from: data).tracks.filter {
+            $0.file.range(of: #"^[0-9]{1,15}-[a-zA-Z0-9_-]{43}$"#, options: .regularExpression) != nil
+        }
+    }
+
+    func cues(_ track: Caption, for stream: Stream) async throws -> [CaptionCue] {
+        let (data, _) = try await request("/api/stream/\(stream.id)/subtitles/\(track.file).json")
+        return try JSONDecoder().decode([CaptionCue].self, from: data)
+    }
+
     func streams(_ selection: Selection) async throws -> [Stream] {
         struct Offers: Decodable { let streams: [Stream] }
-        var query = [URLQueryItem(name: "title", value: selection.title.title)]
+        var query = [URLQueryItem(name: "title", value: selection.title.title),
+                     URLQueryItem(name: "language", value: Locale.preferredLanguages.first)]
         if let year = selection.title.year { query.append(.init(name: "year", value: year)) }
         if let season = selection.season, let episode = selection.episode {
             query += [.init(name: "season", value: String(season)), .init(name: "episode", value: String(episode))]

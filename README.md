@@ -49,6 +49,15 @@ Automatic playback favors compatible streams. Enable **Prefer highest quality** 
   watching?", and has panels for episodes, audio and subtitles, speed, quality and sources, picture
   in picture, media keys, touch gestures and keyboard shortcuts (press `?` for the list). Languages
   chosen once carry over to every title that has them.
+- **Language preferences** — a saved audio choice takes priority, followed by the device language
+  when no choice is saved. Players put sources with matching audio first and retain other sources
+  for fallback. A Spanish device can use Spanish, Latin American Spanish or a multilingual stream
+  with a Spanish track. Providers that omit audio metadata may only reveal their tracks after playback starts.
+- **Online subtitles** — when a stream opens, the Worker looks for the movie or exact episode in
+  the OpenSubtitles directory via Stremio. It uses the IMDb ID from TMDB or Cno and sends the
+  season and episode for TV. The directory is cached for an hour. Only the selected file is
+  downloaded. Availability and synchronization vary by release. Embedded tracks remain available
+  if the lookup fails. Apply migration `0008_audio_languages.sql` before upgrading the Worker.
 - **Real playback from all configured sources** — cataloged list items in D1 play immediately
   without waiting for a probe; provider and probed streams are refreshed in the background for the
   next play. Titles not in the catalog are resolved on demand from the built-in providers and
@@ -359,6 +368,8 @@ Source administration is separate and requires the configured bearer token.
 | `POST /api/account/metric` | Authenticated playback event for a known stream |
 | `GET /api/title/:mediaType/:id` | Full detail: metadata, cast, seasons, trailer, watch providers |
 | `GET /api/watch/:mediaType/:id` | Resolve/retrieve streams from all sources and store metadata in D1 |
+| `GET /api/stream/:id/subtitles.json` | Available subtitle languages and signed file references |
+| `GET /api/stream/:id/subtitles/:file.:ext` | Selected track as WebVTT, SRT or timed JSON cues |
 | `GET /api/stream/:id` | Signed stream proxy (rewrites HLS playlists; forwards Range for direct files) |
 | `GET /api/sources` | List configured `index` / `m3u` / `static` / `html` list sources |
 | `POST /api/sources` | Create or update a list source (JSON body) |
@@ -367,6 +378,8 @@ Source administration is separate and requires the configured bearer token.
 
 `/api/watch` accepts `title`, `year`, `runtime` hints from the UI (the Worker also falls back to
 TMDB/demo metadata), `season`/`episode` for TV, and `refresh=1` to force re-resolution.
+Pass `language=es-MX` or another locale to rank matching audio first. Non-English requests
+wait for provider alternatives when a first offer could miss the preferred language.
 With `fast=1`, the Worker can return an early verified offer marked `partial` while the remaining
 sources are checked. The player uses `snapshot=1` to retrieve new alternatives from D1 without
 starting another lookup. The browser records `streluxe:play-to-playing` in the Performance timeline.

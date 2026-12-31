@@ -100,6 +100,7 @@ export function patience(stream: WatchStream) {
 
 export function selectStreams(streams: WatchStream[], audio: Track | null, best: boolean, device: Device) {
   if (device.series) for (const stream of streams) seriesFor.set(stream, device.series);
+  const incompatible = new Set<WatchStream>();
   // Let HLS adapt its own bitrate. A master playlist advertises its highest variant.
   const score = (stream: WatchStream) => {
     const recent = recentScore(sourceKey(stream));
@@ -112,7 +113,7 @@ export function selectStreams(streams: WatchStream[], audio: Track | null, best:
       // History should never make a known-incompatible format the first choice.
       const unsupported = stream.format !== "file" && !device.canPlay(type);
       const hevc = /\b(hevc|h[. ]?265|x265)\b/i.test(stream.label);
-      if (unsupported || (hevc && !device.canPlay('video/mp4; codecs="hvc1.1.6.L93.B0"'))) penalty += 100;
+      if (unsupported || (hevc && !device.canPlay('video/mp4; codecs="hvc1.1.6.L93.B0"'))) incompatible.add(stream);
       const bitrate =
         stream.bandwidth || (stream.size && stream.duration ? (stream.size * 8) / stream.duration : 0);
       if (device.downlink && bitrate > device.downlink * 800_000) penalty += 5;
@@ -124,5 +125,6 @@ export function selectStreams(streams: WatchStream[], audio: Track | null, best:
     .map((stream) => ({ stream, penalty: score(stream) }))
     .sort((a, b) => a.penalty - b.penalty)
     .map(({ stream }) => stream);
-  return playbackOrder(ordered, audio);
+  const ranked = playbackOrder(ordered, audio);
+  return ranked.sort((a, b) => Number(incompatible.has(a)) - Number(incompatible.has(b)));
 }

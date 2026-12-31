@@ -1,6 +1,6 @@
 import { reloadAppAsync } from "expo";
 import * as Network from "expo-network";
-import { AppState, Platform } from "react-native";
+import { AppState, Platform, Settings } from "react-native";
 import { saveSession, session } from "./session";
 import { File, Paths } from "expo-file-system";
 
@@ -92,4 +92,13 @@ export function deviceWrite(key: string, value: string | null) {
   const file = storage(key);
   if (value === null) { if (file.exists) file.delete(); }
   else file.write(value);
+}
+
+export function deviceLanguage(): string {
+  // The first preferred language can differ from the locale used to format dates.
+  if (Platform.OS === "ios") {
+    const languages = Settings.get("AppleLanguages");
+    if (Array.isArray(languages) && typeof languages[0] === "string" && languages[0]) return languages[0];
+  }
+  return Intl.DateTimeFormat().resolvedOptions().locale;
 }

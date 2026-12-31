@@ -85,6 +85,7 @@ export interface PlayerRef {
   setSpeed(speed: number): Promise<void>;
   /** 0 turns that kind of track off. */
   selectTrack(type: TrackType, id: number): Promise<void>;
+  addSubtitle(attempt: number, path: string, label: string, language: string): Promise<void>;
   setSubtitleScale(scale: number): Promise<void>;
   /** Fill the screen and lose the edges, instead of showing the whole picture. */
   setFill(fill: boolean): Promise<void>;

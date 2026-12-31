@@ -1,3 +1,4 @@
+import { sourceLabel } from "../../shared/languages";
 import type Hls from "hls.js";
 import { qualityHeight } from "../../shared/quality";
 import type { WatchResponse, WatchStream } from "../../shared/types";
@@ -41,7 +42,7 @@ export function panelContent({ panel, hls, subtitles, response, streams, activeI
               </span>
               <span className="source-name">
                 <b>{stream.provider}</b>
-                <span>{stream.label}</span>
+                <span>{sourceLabel(stream)}</span>
               </span>
               <span className="source-format">{stream.format.toUpperCase()}</span>
             </button>

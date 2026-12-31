@@ -77,3 +77,17 @@ test("dubbed add-on streams stay available and honor a saved language", () => {
   expect(playbackOrder([original, uhd, english], track("English", "en"))).toEqual([uhd, english, original]);
   expect(streams[0]).toBe(turkish);
 });
+
+test("language priority works across providers, regional codes, and multi-audio sources", () => {
+  const streams = [
+    { label: "Mixed", audioLanguages: ["de", "en"] },
+    { label: "Original" },
+    { label: "Spanish subtitles" },
+    { label: "Any · Español" },
+    { label: "HLS", audioLanguages: ["eng", "spa"] },
+  ];
+  expect(playbackOrder(streams, track("", "es_MX")).map(s => s.label)).toEqual([
+    "Any · Español", "HLS", "Original", "Spanish subtitles", "Mixed",
+  ]);
+  expect(closest([track("Español (España)")], track("", "spa"))).toBe(0);
+});

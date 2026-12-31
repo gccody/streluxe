@@ -14,7 +14,7 @@ test("upgrading a populated site preserves accounts, watch history and old playb
       INSERT INTO playback_metrics VALUES (date('now'),'first','started',6,12345),
         (date('now'),'first','failed',2,0), (date('now'),'cached','resolved',1,100);
     `);
-    for (const name of ["0004_playback","0005_family","0006_cast"]) await migrate(name);
+    for (const name of ["0004_playback","0005_family","0006_cast","0007_device_sign_in","0008_audio_languages"]) await migrate(name);
     expect(db.query("PRAGMA foreign_key_check").all()).toEqual([]);
     expect(db.query("SELECT account_id,adult FROM sessions").get()).toEqual({ account_id:"viewer",adult:0 });
     expect(db.query("SELECT value,revision FROM viewer_data").get()).toEqual({

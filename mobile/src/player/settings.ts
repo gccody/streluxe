@@ -2,7 +2,7 @@ import type { NativeTrack, PlayerRef, Source } from "streluxe-player";
 import type { TitleSummary, WatchStream } from "#shared/types";
 import { imgUrl } from "#web/components/ui";
 import { preferences, type SubtitleSize } from "#web/core/store";
-import { closest, type Track } from "#web/player/tracks";
+import { preferredAudio, closest, type Track } from "#web/player/tracks";
 import { playerCookie } from "@/core/address";
 import { session } from "@/core/session";
 import { choosePicture, pictures, sounds, type PlayerState } from "./controller";
@@ -22,14 +22,20 @@ export function settle(native: PlayerRef | null, { tracks }: PlayerState): void 
     const track = list[index < 0 ? fallback : index];
     if (track && !track.selected) void native.selectTrack(type, track.id);
   };
-  if (audio) pick("audio", audio, -1);
-  if (subtitlesOn) pick("sub", subtitles, 0);
+  const sound = preferredAudio(audio);
+  pick("audio", sound, -1);
+  if (subtitlesOn) pick("sub", subtitles, subtitles ? -1 : 0);
   void native.setSubtitleScale(SCALE[subtitleSize]);
   if (bestQuality) return;
   const sizes = pictures(tracks);
   if ((sizes.find((track) => track.selected)?.["demux-h"] ?? 0) <= 1080) return;
   const fitting = sizes.find((track) => (track["demux-h"] ?? 0) <= 1080);
-  if (fitting) choosePicture(native, tracks, fitting);
+  if (fitting) {
+    choosePicture(native, tracks, fitting);
+    const group = sounds(tracks, fitting);
+    const preferred = group[closest(group.map(describeTrack), sound)];
+    if (preferred) void native.selectTrack("audio", preferred.id);
+  }
 }
 
 export function sourceFor(stream: WatchStream, item: TitleSummary | null, subtitle: string): Omit<Source, "id" | "startAt"> {

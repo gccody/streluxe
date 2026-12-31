@@ -12,6 +12,10 @@ and audio. The sender does no transcoding.
   [system route picker](https://developer.apple.com/documentation/webkitjs/adding_an_airplay_button_to_your_safari_media_controls).
   This option appears when Safari supports both the picker and native playback of the selected format.
 
+Choose an online subtitle in **Audio and subtitles** before opening **Play on TV**.
+The sender includes available WebVTT tracks with the temporary video link. Display depends
+on the receiver and its caption settings. Revoking the link also blocks further subtitle downloads.
+
 Leave the sender open to pause, resume, skip ten seconds and sync viewing progress. **Stop casting**
 returns playback to the browser at the TV's last reported position. If the receiver cannot play the
 file, try a different source. A device that blocks third-party scripts may block Google Cast.

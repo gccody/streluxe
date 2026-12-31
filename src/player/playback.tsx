@@ -28,6 +28,7 @@ interface Controls {
   partial(): boolean;
   refresh(retry: Continuation): void;
   clearTracks(): void;
+  loadTracks(stream: number): void;
   updateOptions(): void;
 }
 
@@ -113,6 +114,7 @@ export function createPlayback(controls: Controls) {
     window.clearTimeout(slowTimer);
     mark("is-ready", false);
     setBuffering(false);
+    clearTracks();
     hls?.destroy();
     hls = null;
     const media = video();
@@ -161,7 +163,6 @@ export function createPlayback(controls: Controls) {
     const another = () => options.fallback && index + 1 < streams().length;
     let startedAt = performance.now();
     measured = false;
-    clearTracks();
     activeIndex = index;
     updateOptions();
     const loading = `Loading ${stream.qualityLabel} from ${stream.provider}…`;
@@ -230,6 +231,7 @@ export function createPlayback(controls: Controls) {
     const within = (duration: number): boolean => options.at > 0 && options.at < duration - 5;
     let inPlace = false;
     media.onloadedmetadata = () => {
+      controls.loadTracks(stream.id);
       media.playbackRate = preferences().speed;
       inPlace = within(media.duration);
       if (inPlace) media.currentTime = options.at;

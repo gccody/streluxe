@@ -279,6 +279,11 @@ final class PlayerView: ExpoView {
     mpv?.ask { $0.set(property, id > 0 ? String(id) : "no") }
   }
 
+  func addSubtitle(_ attempt: Int, _ path: String, _ label: String, _ language: String) {
+    guard source?.id == attempt, ready else { return }
+    mpv?.ask { $0.command("sub-add", path, "select", label, language) }
+  }
+
   func setSubtitleScale(_ scale: Double) { mpv?.ask { $0.set("sub-scale", scale) } }
 
   func setFill(_ value: Bool) {

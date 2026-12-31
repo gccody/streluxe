@@ -1,4 +1,4 @@
-import { languageNames } from "./languages";
+import { languageNames } from "#shared/languages";
 
 const root = globalThis as unknown as Record<string, unknown>;
 

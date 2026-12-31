@@ -1,3 +1,5 @@
+import { audioCodes } from "../shared/languages";
+
 // Read only the EBML headers and Tracks in a bounded prefix. Never search
 // codec data, subtitles or the file title for audio language strings.
 function* elements(data: Uint8Array): Generator<[number, Uint8Array]> {
@@ -25,7 +27,7 @@ function uint(bytes?: Uint8Array): number {
   return bytes.reduce((value, byte) => value * 256 + byte, 0);
 }
 
-export function englishUhdTracks(prefix: ArrayBuffer): { width: number; height: number } {
+export function englishUhdTracks(prefix: ArrayBuffer) {
   const root = elements(new Uint8Array(prefix));
   if (root.next().value?.[0] !== 0x1a45dfa3) throw new Error("Missing EBML header");
   const segment = root.next().value;
@@ -33,7 +35,8 @@ export function englishUhdTracks(prefix: ArrayBuffer): { width: number; height: 
   const text = new TextDecoder();
   for (const [id, data] of elements(segment[1])) {
     if (id !== 0x1654ae6b) continue; // Tracks
-    let width = 0, height = 0, english = false;
+    let width = 0, height = 0;
+    const languages: string[] = [];
     for (const [entry, bytes] of elements(data)) {
       if (entry !== 0xae) continue; // TrackEntry
       const fields = new Map(elements(bytes));
@@ -47,10 +50,11 @@ export function englishUhdTracks(prefix: ArrayBuffer): { width: number; height: 
       } else if (type === 2 && codec.startsWith("A_")) {
         // LanguageBCP47 takes precedence over the legacy language code.
         const language = text.decode(fields.get(0x22b59d) ?? fields.get(0x22b59c));
-        if (/^(?:eng|en(?:-[\w-]+)?)$/i.test(language)) english = true;
+        languages.push(language);
       }
     }
-    if (english && width >= 3840 && height >= 1440) return { width, height };
+    const audioLanguages = audioCodes(languages);
+    if (audioLanguages.includes("en") && width >= 3840 && height >= 1440) return { width, height, audioLanguages };
     break;
   }
   throw new Error("Missing UHD HEVC video or English audio");

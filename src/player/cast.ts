@@ -1,4 +1,4 @@
-import type { WatchStream } from "../../shared/types";
+import type { SubtitleOffer, WatchStream } from "../../shared/types";
 
 export interface Ticket {
   url: string;
@@ -50,6 +50,7 @@ interface Session {
 }
 
 interface LoadRequest {
+  activeTrackIds?: number[];
   currentTime: number;
   autoplay: boolean;
 }
@@ -64,7 +65,8 @@ interface Sender {
   AutoJoinPolicy: { PAGE_SCOPED: string };
   media: {
     DEFAULT_MEDIA_RECEIVER_APP_ID: string;
-    MediaInfo: new (url: string, type: string) => object;
+    MediaInfo: new (url: string, type: string) => { tracks?: object[] };
+    Track: new (id: number, type: string) => object;
     LoadRequest: new (info: object) => LoadRequest;
     SeekRequest: new () => { currentTime: number };
   };
@@ -103,8 +105,14 @@ function loadSDK(w: SenderWindow) {
   return loading;
 }
 
+export interface CastCaptions { tracks: SubtitleOffer[]; selected: number }
+
+export function captionURL(video: string, track: SubtitleOffer) {
+  return new URL("subtitles/" + track.file + ".vtt", video).href;
+}
+
 let configured: Context | undefined;
-export async function googleCast(ticket: () => Promise<string>, type: string, at: number, signal: AbortSignal) {
+export async function googleCast(ticket: () => Promise<string>, type: string, at: number, signal: AbortSignal, captions?: CastCaptions) {
   const w = window as SenderWindow;
   if (!w.cast?.framework) await loadSDK(w);
   signal.throwIfAborted();
@@ -125,7 +133,15 @@ export async function googleCast(ticket: () => Promise<string>, type: string, at
   if (!session) throw Error("No receiver connected");
   const url = await ticket();
   signal.throwIfAborted();
-  const request = new sdk.media.LoadRequest(new sdk.media.MediaInfo(url, type));
+  const info = new sdk.media.MediaInfo(url, type);
+  if (captions?.tracks.length) {
+    info.tracks = captions.tracks.map((track, index) => Object.assign(new sdk.media.Track(index + 1, "TEXT"), {
+      trackContentId: captionURL(url, track), trackContentType: "text/vtt",
+      subtype: "SUBTITLES", name: track.label, language: track.language,
+    }));
+  }
+  const request = new sdk.media.LoadRequest(info);
+  if (captions && captions.selected >= 0) request.activeTrackIds = [captions.selected + 1];
   request.currentTime = at;
   request.autoplay = true;
   // Once a load is pending, cancel it on navigation. Never stop someone

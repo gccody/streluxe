@@ -1,3 +1,6 @@
+import { languageCode, orderByAudio } from "../../shared/languages";
+import { deviceLanguage } from "../core/platform";
+
 /** The sound and subtitle tracks of a stream: what to call them, and which one the viewer would pick. */
 
 /** What a stream says about a track. Either can be empty, or say nothing of use. */
@@ -43,7 +46,7 @@ export function trackNames(tracks: Track[]): string[] {
 /** One name for every way to write a language: "en", "eng", "en-US", or just "English". */
 function languageOf({ label, language }: Track): string {
   const [base = ""] = language.split(/[-_]/);
-  return languageName(base) || nameOf({ label, language: "" }) || label;
+  return languageCode(language) || languageCode(label) || languageName(base) || nameOf({ label, language: "" }) || label;
 }
 
 /** The track in the language the viewer picked before, and if possible the very same kind; -1 if there is none. */
@@ -58,16 +61,14 @@ export function closest(tracks: Track[], wanted: Track | null): number {
   return best ? tracks.indexOf(best) : -1;
 }
 
-/** Keep dubbed add-on offers available without letting a higher advertised
- * resolution displace the original audio. Preserve quality order within each group. */
-export function playbackOrder<T extends { source: string; label: string }>(streams: T[], wanted: Track | null): T[] {
-  const preferred = wanted && languageOf(wanted);
-  function rank(stream: T): number {
-    if (!["masoko", "fenixflix", "kydra", "plavio", "punkflix"].includes(stream.source)) return 0;
-    const audio = stream.label.match(/ · (Portuguese|German|Turkish|Hindi|Tamil|Telugu|Kannada|English)(?: \/ (English|Hindi))?$/);
-    if (!audio) return 0;
-    if (preferred && (audio[1] === preferred || audio[2] === preferred)) return -1;
-    return audio[1] === "English" ? 0 : 1;
-  }
-  return streams.slice().sort((a, b) => rank(a) - rank(b));
+export function preferredAudio(saved: Track | null): Track {
+  return saved && audioCode(saved) ? saved : { language: deviceLanguage(), label: "" };
+}
+
+export function audioCode(track: Track | null): string {
+  return languageCode(track?.language) || languageCode(track?.label);
+}
+
+export function playbackOrder<T extends { label: string; audioLanguages?: string[] }>(streams: T[], wanted: Track | null): T[] {
+  return orderByAudio(streams, audioCode(wanted));
 }

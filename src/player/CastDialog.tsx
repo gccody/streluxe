@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { accountRequest } from "../core/account";
-import { googleCast, receiverURL, type AirVideo, type Ticket } from "./cast";
+import { captionURL, type CastCaptions, googleCast, receiverURL, type AirVideo, type Ticket } from "./cast";
 import { clock } from "./progress";
 
 interface Props {
   stream: number;
+  captions?: CastCaptions;
   type: string;
   title: string;
   at: number;
@@ -18,7 +19,7 @@ interface Props {
 
 type Google = Awaited<ReturnType<typeof googleCast>>;
 
-export function CastDialog({ stream, type, title, at, duration, airPlay, skip, onConnect, onProgress, onClose }: Props) {
+export function CastDialog({ stream, captions, type, title, at, duration, airPlay, skip, onConnect, onProgress, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const video = useRef<AirVideo>(null);
   const active = useRef<AbortController | null>(null);
@@ -57,7 +58,7 @@ export function CastDialog({ stream, type, title, at, duration, airPlay, skip, o
     try {
       if (air) setAirURL(await ticket());
       else {
-        const cast = await googleCast(ticket, type, at, signal);
+        const cast = await googleCast(ticket, type, at, signal, captions);
         setGoogle(cast);
         setReceiver(cast.name);
         onConnect();
@@ -174,7 +175,12 @@ export function CastDialog({ stream, type, title, at, duration, airPlay, skip, o
               setAirURL("");
               setError("Safari couldn’t open this source. Choose another in Speed and source.");
             }
-          }} />
+          }}>
+          {captions?.tracks.map((track, i) => (
+            <track key={track.file} kind="subtitles" srcLang={track.language} label={track.label}
+              src={captionURL(airURL, track)} default={i === captions.selected} />
+          ))}
+        </video>
       )}
       {receiver ? (
         <>

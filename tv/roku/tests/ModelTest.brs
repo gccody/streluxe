@@ -37,6 +37,7 @@ sub checkAccess()
 end sub
 
 sub checkSources()
+    site = "https://watch.example.org"
     film = {id: 7, title: "A+B & C", mediaType: "movie", year: "1999"}
     check(watchPath(film, 0, 0) = "/api/watch/movie/7?title=A%2BB%20%26%20C&year=1999", "film path")
     series = {id: 42, title: "Show", mediaType: "tv", year: ""}
@@ -44,6 +45,12 @@ sub checkSources()
     streams = [{id: 1, format: "mkv", label: "1080p"}, {id: 2, format: "hls", label: "1080p " + chr(183) + " German"}, {id: 3, format: "mp4", label: "2160p HEVC"}, {id: 4, format: "mp4", label: "1080p"}, {id: 0, format: "mp4"}, "broken"]
     check(idsOf(playable({streams: streams})) = "3 4 2", "dubbed sources come last")
     check(idsOf(playable({streams: streams}, false)) = "4 2 3", "HEVC comes after what this player can decode")
+    streams[1].audioLanguages = ["de"]
+    check(idsOf(playable({streams: streams})) = "2 3 4", "keep the requested language first")
+    ref = "123-" + string(43, "a")
+    tracks = captionTracks(site + "/api/cast/test/video.mp4", [{file: ref, iso3: "spa", label: "Spanish"}, {file: "../bad"}])
+    check(tracks.count() = 1 and tracks[0].language = "spa", "only signed subtitle names")
+    check(tracks[0].trackName = site + "/api/cast/test/subtitles/" + ref + ".srt", "captions use the grant")
     check(playable({}).count() = 0, "no sources")
 end sub
 

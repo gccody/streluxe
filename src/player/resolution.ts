@@ -1,3 +1,4 @@
+import { preferredAudio, audioCode } from "./tracks";
 import type { WatchResponse, WatchStream } from "../../shared/types";
 import { fetchWatch, RequestError, type WatchOptions } from "../core/api";
 import { preferences } from "../core/store";
@@ -40,7 +41,9 @@ export async function* resolveSources(request: PlayRequest, options: WatchOption
   media: HTMLVideoElement): AsyncGenerator<WatchResponse> {
   const { mediaType, id } = request;
   const { signal } = options;
-  const { bestQuality, audio } = preferences();
+  const { bestQuality, audio: saved } = preferences();
+  const audio = preferredAudio(saved);
+  const language = audioCode(audio);
   const network = (navigator as Navigator & { connection?: { downlink?: number; saveData?: boolean } }).connection;
   const ordered = (list: WatchStream[]) => selectStreams(list, audio, bestQuality, {
     canPlay: type => !!media.canPlayType(type),
@@ -49,7 +52,7 @@ export async function* resolveSources(request: PlayRequest, options: WatchOption
     saveData: network?.saveData,
   });
   if (!bestQuality) refreshRanking();
-  const first = await lookup(request, { ...options, fast: !bestQuality && !audio });
+  const first = await lookup(request, { ...options, language, fast: !bestQuality && !saved && (!language || language === "en") });
   const streams = ordered(first.streams);
   yield { ...first, streams };
   if (!first.partial) return;
@@ -57,7 +60,7 @@ export async function* resolveSources(request: PlayRequest, options: WatchOption
     if (signal.aborted) return;
     await delay(ms,signal);
     if (signal.aborted) return;
-    const next = await lookup(request, { signal, snapshot: true }).catch(() => null);
+    const next = await lookup(request, { signal, snapshot: true, language }).catch(() => null);
     if (signal.aborted) return;
     if (!next) continue;
     streams.push(...ordered(next.streams).filter(s => !streams.some(current => current.id === s.id)));
