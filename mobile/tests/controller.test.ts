@@ -61,11 +61,11 @@ describe("playback", () => {
     const segments = readSegments({ credits: [
       { start_ms: 3200000, end_ms: 3500500 }, { start_ms: 3550000, end_ms: null },
     ] }, duration);
-    const point = skipPoint(request, position, duration, segments);
+    const point = skipPoint(position, duration, segments);
     expect(point?.label).toBe("Skip credits");
     t.player.seek(point!.to);
     expect(t.calls).toContainEqual(["seek", 3500.5]);
-    expect(skipPoint(request, t.player.getState().position, duration, segments)).toBeNull();
+    expect(skipPoint(t.player.getState().position, duration, segments)).toBeNull();
     t.player.close();
   });
   test("background and PiP transitions save without restarting native playback",async()=>{

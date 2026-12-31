@@ -89,7 +89,7 @@ function OfflinePlayer({ owner, row, close, play }: {
       owner.changed();
     }
   }, [ranges, owner, row]);
-  const skip = request && skipState(request, position, duration, ranges?.length ? ranges : row.segments, video?.profileId);
+  const skip = request && skipState(position, duration, ranges?.length ? ranges : row.segments);
   const next = video && video.season != null && video.episode != null && skip?.offerNext
     ? nextEpisode(video.seasons ?? [], { season: video.season, episode: video.episode }) : null;
   const following = video && next && owner.find({ ...video, ...next });

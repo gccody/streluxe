@@ -93,29 +93,7 @@ struct Selection: Identifiable {
 }
 
 struct ResumePoint: Decodable {
-    struct Markers: Decodable { let start, end, credits: Double }
     let position: Int
-    let markers: Markers?
-
-    func applyingMarkers(to ranges: [SkipSegment], duration: Double) -> [SkipSegment] {
-        guard let markers else { return ranges }
-        var result = ranges.sorted { $0.start < $1.start }
-        if markers.start < markers.end, markers.end / 1000 < duration {
-            result.removeAll { $0.kind == .intro }
-            result.insert(SkipSegment(kind: .intro, start: markers.start / 1000, end: markers.end / 1000), at: 0)
-        }
-        let start = markers.credits / 1000
-        if start > 0, start < duration {
-            if let index = result.firstIndex(where: { $0.kind == .credits }) {
-                if start < result[index].end {
-                    result[index] = SkipSegment(kind: .credits, start: start, end: result[index].end)
-                }
-            } else {
-                result.append(SkipSegment(kind: .credits, start: start, end: duration))
-            }
-        }
-        return result
-    }
 }
 
 struct SkipSegment: Equatable {

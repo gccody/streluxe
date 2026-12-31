@@ -1,7 +1,5 @@
 import { expect, test } from "bun:test";
 import { mergeField } from "../src/core/merge";
-import { parseMarkers, skipPoint, episodeKey } from "../src/player/episodes";
-import { setMarkers } from "../src/core/store";
 
 function merge(field: string, base: unknown, local: unknown, remote: unknown) {
   return JSON.parse(mergeField(field, JSON.stringify(base), JSON.stringify(local), JSON.stringify(remote)));
@@ -31,18 +29,6 @@ test("progress merges by title and episode, preserving a newer rewind", () => {
     x: { updatedAt: 3, parts: { a: 10, b: 60 } },
     y: old,
   });
-});
-
-test("skip times are scoped to each episode and constrained to the video", () => {
-  const episode = { mediaType: "tv", id: 991, season: 2, episode: 1 } as const;
-  expect(parseMarkers("40,10,90", 120)).toBeNull();
-  expect(parseMarkers("0,20,200", 120)).toBeNull();
-  setMarkers(episodeKey(episode), parseMarkers("5, 20, 90", 120)!);
-  expect(skipPoint(episode, 4, 120)).toBeNull();
-  expect(skipPoint(episode, 5, 120)?.to).toBe(20);
-  expect(skipPoint(episode, 20, 120)).toBeNull();
-  expect(skipPoint(episode, 90, 120)?.label).toBe("Skip credits");
-  expect(skipPoint({ ...episode, episode: 2 }, 5, 120)).toBeNull();
 });
 
 test("watching another episode later does not override a more recent rewind", () => {

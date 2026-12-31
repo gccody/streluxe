@@ -5,15 +5,14 @@ import * as ScreenOrientation from "expo-screen-orientation";
 import { StatusBar } from "expo-status-bar";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
-  ActivityIndicator, Alert, AppState, BackHandler, Platform, Pressable, StyleSheet, useWindowDimensions, View, type GestureResponderEvent,
+  ActivityIndicator, AppState, BackHandler, Platform, Pressable, StyleSheet, useWindowDimensions, View, type GestureResponderEvent,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PlayerView, supportsPictureInPicture, type PlayerRef } from "streluxe-player";
 import type { TitleDetail, TitleSummary } from "#shared/types";
 import { useSegments } from "@/player/segments";
-import { episodeKey, prepareNext, skipState } from "#web/player/episodes";
-import { markers, setMarkers } from "#web/core/store";
+import { prepareNext, skipState } from "#web/player/episodes";
 import { health } from "#web/player/health";
 import { explain, fetchTitle, loadedTitle } from "#web/core/api";
 import { findTitle, remember, similarTo } from "#web/core/catalog";
@@ -117,15 +116,8 @@ function Player({ params }: { params: Params }) {
   const { phase, position, duration, paused } = state;
   const external = useSubtitles(native, state);
   const next = following();
-  const markKey = episodeKey(request);
-  const times = useStore(()=>markers(markKey));
   const segments = useSegments(request, phase === "ready" ? duration : 0, state.active);
-  const { point, offerNext } = skipState(request, position, duration, segments);
-  const mark = (part:"start"|"end"|"credits") => {
-    const value = {...(times ?? {start:0,end:0,credits:0}),[part]:Math.floor(position)};
-    setMarkers(markKey,value);
-    tell("Skip time saved at "+clock(position));
-  };
+  const { point, offerNext } = skipState(position, duration, segments);
   useEffect(()=>{
     if (phase==="ready" && !dismissed && !paused) prepareNext(id,next,duration-position);
   },[phase,dismissed,paused,id,next,duration,position]);
@@ -300,10 +292,6 @@ function Player({ params }: { params: Params }) {
               <T kind="label" numberOfLines={1}>{item?.title ?? ""}</T>
               {subtitle !== "" && <T kind="small" tint={color.soft} numberOfLines={1}>{subtitle}</T>}
             </View>
-            {phase === "ready" && <Button small label="Skip times" onPress={()=>Alert.alert("Mark "+clock(position),"Choose the timestamp to save for this video.",[
-              {text:"Intro start",onPress:()=>mark("start")},{text:"Intro end",onPress:()=>mark("end")},
-              {text:"Credits",onPress:()=>mark("credits")}
-            ],{cancelable:true})}/>}
             {phase === "ready" && supportsPictureInPicture() && (
               <RoundButton plain icon="pictureInPicture" label="Picture in Picture" onPress={() => void enterPip()} />
             )}

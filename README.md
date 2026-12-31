@@ -115,10 +115,7 @@ Automatic playback favors compatible streams. Enable **Prefer highest quality** 
   up the IMDb ID through TMDB (Cno in demo mode) and asks [IntroDB](https://api.introdb.app/) for
   missing sections. Neither service gets the video, stream URL or Streluxe credentials. Playback
   starts independently of these lookups. Timestamps are community contributions and may differ by cut.
-- **Skip times** in the web player overrides automatic times for the current episode or film.
-  For example, `15, 85, 2500` makes Skip intro available from 15 until 85 seconds and Skip credits
-  available from 2500 seconds. Use `0, 0, 0` to restore automatic times. The phone player can mark the current position.
-  Autoplay prepares the next released episode in the final 90 seconds.
+- Autoplay prepares the next released episode in the final 90 seconds.
 - Changes made during an outage are queued on this device and retried on reconnect or your next
   signed-in visit. Leave device storage enabled. The queue can contain list, search and history data.
   Independent edits merge by title, episode or preference. For conflicting playheads the latest

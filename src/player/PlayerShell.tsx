@@ -56,7 +56,6 @@ export function PlayerShell({ view }: { view: PlayerView }) {
           <h2 data-el="title"></h2>
           <p data-el="sub"></p>
         </div>
-        <button className="text-link" data-do="markers">Skip times</button>
         {control("cast", "Play on TV", (
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
             <path d="M2 8V5a1 1 0 0 1 1-1h18a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-7M2 11a9 9 0 0 1 9 9M2 15a5 5 0 0 1 5 5" />

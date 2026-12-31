@@ -72,7 +72,7 @@ It doesn't play anything protected by DRM.
 `src/player/controller.ts` decides what to play: it tries the next source when one fails or stalls, waits when the
 phone is offline, resumes, and steps the quality down.
 
-When the player finds [skip times](../README.md), tap **Skip recap**, **Skip intro** or **Skip credits**.
+When the player finds [an intro, a recap or credits](../README.md), tap **Skip recap**, **Skip intro** or **Skip credits**.
 Downloads keep matched times on this device after you play them online. If the next episode is also
 downloaded, you can start it from the final credits without a connection.
 

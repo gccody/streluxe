@@ -188,10 +188,9 @@ struct Player: View {
                         let text = cues.filter { at >= $0.start && at < $0.end }.map(\.text).joined(separator: "\n")
                         if caption != text { caption = text }
                         if lookup == nil, duration.isFinite, duration > 0 {
-                            ranges = offset.applyingMarkers(to: [], duration: duration)
                             lookup = Task {
                                 await client.segments(selection, duration: duration) {
-                                    ranges = offset.applyingMarkers(to: $0, duration: duration)
+                                    ranges = $0
                                 }
                             }
                         }

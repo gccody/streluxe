@@ -84,7 +84,7 @@ private final class Fixture: URLProtocol {
             if body["mode"] as? String == "save" {
                 precondition(body["position"] as? Int == 87 && body["episode"] as? Int == 3)
             } else if body["mode"] as? String == "resume" {
-                json = #"{"position":87,"markers":{"start":1000,"end":20000,"credits":510000}}"#
+                json = #"{"position":87}"#
             } else {
                 json = #"{"profiles":[{"id":"child","name":"Kid"}],"rows":[]}"#
             }
@@ -135,9 +135,6 @@ struct Check {
         try await scoped.checkpoint(episode, account: account, at: 87, duration: 600)
         let offset = try await scoped.resume(episode, account: account)
         precondition(offset.position == 87)
-        let adjusted = offset.applyingMarkers(to: ranges, duration: 600)
-        precondition(adjusted.map(\.start) == [1, 510, 570])
-        precondition(adjusted.map(\.end) == [20, 550, 600])
         let offers = try await client.streams(Selection(title: title, season: season.id, episode: 3))
         precondition(offers.map(\.id) == [2, 3])
         let tracks = try await client.captions(offers[0])

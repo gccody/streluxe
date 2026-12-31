@@ -302,10 +302,9 @@ test("TV checkpoints share profile revisions, preserve other episodes and honor 
     parts:{"1x1":{position:122, duration:500, done:false}}}};
   expect((await post("data",{field:"progress",value:progress,revision:0},cookie)).status).toBe(200);
   expect(await (await tv({...episode,mode:"resume"})).json()).toEqual({position:122});
+  // Times that viewers could once set by hand no longer count.
   await post("data",{field:"markers",value:{"tv:42:1:1":{start:1.5,end:33,credits:450}},revision:0},cookie);
-  expect(await (await tv({...episode,mode:"resume"})).json()).toEqual({
-    position:122, markers:{start:1500,end:33000,credits:450000}
-  });
+  expect(await (await tv({...episode,mode:"resume"})).json()).toEqual({position:122});
   expect(await (await tv({...episode,episode:2,mode:"resume"})).json()).toEqual({position:0});
   const writes = await Promise.all([tv(edit),tv({...edit,episode:2,position:180})]);
   expect(writes.map(r=>r.status)).toEqual([200,200]);

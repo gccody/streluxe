@@ -243,10 +243,7 @@ try {
   await button(member,"Skip recap").click();
   await button(member,"Skip intro").click();
   await member.waitForFunction(() => document.querySelector("video")?.currentTime >= 20);
-  member.once("dialog", dialog => dialog.accept("0, 35, 150"));
-  await button(member,"Skip times").click();
-  await button(member,"Skip intro").click();
-  await member.waitForFunction(() => document.querySelector("video")?.currentTime >= 34);
+  assert.equal(await button(member,"Skip times").count(),0);
   await member.keyboard.press("s");
   await member.locator("[data-speed='1.5']").click();
   assert.equal(await member.locator("video").evaluate(v => v.playbackRate),1.5);
@@ -372,7 +369,7 @@ try {
   assert.equal(await member.locator(".player-skip").isVisible(),false);
   await member.locator("video").evaluate(v => { v.currentTime = 176; });
   await button(member,"Watch credits").click();
-  console.log("Automatic recap, intro, credit ranges, next episode and manual overrides passed");
+  console.log("Automatic recap, intro, credit ranges and next episode passed");
   await member.keyboard.press("Escape");
   await member.waitForFunction(() => !document.querySelector("video"));
   console.log("Mobile search, episode selection, fallback and resume passed");

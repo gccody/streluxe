@@ -232,10 +232,6 @@
   text-shadow: 0 1px 6px rgb(0 0 0 / 0.75);
 }
 
-.player-top [data-do="markers"] {
-  white-space: nowrap;
-}
-
 .player:not(.is-ready) [data-do="cast"] {
   display: none;
 }

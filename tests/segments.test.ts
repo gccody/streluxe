@@ -1,7 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
-import { episodeKey, skipState } from "../src/player/episodes";
+import { skipState } from "../src/player/episodes";
 import { loadSegments, readSegments, type Segment } from "../src/player/segments";
-import { setMarkers } from "../src/core/store";
 import { fallbackSegments } from "../worker/segments";
 import type { Env } from "../worker/env";
 
@@ -16,26 +15,14 @@ const data = {
 
 test("credit ranges preserve the scene, even within the usual next episode countdown", () => {
   const segments = readSegments(data, 100);
-  const at = (time: number) => skipState(tv, time, 100, segments);
+  const at = (time: number) => skipState(time, 100, segments);
   expect(at(0).point).toEqual({ label: "Skip intro", to: 10.5 });
   expect(at(10.5).point).toBeNull();
   expect(at(70)).toEqual({ point: { label: "Skip credits", to: 90 }, offerNext: false });
   expect(at(93)).toEqual({ point: null, offerNext: false });
   expect(at(97)).toEqual({ point: { label: "Skip credits", to: 99.75 }, offerNext: true });
-  expect(skipState(tv, 93, 100).offerNext).toBeTrue();
-  expect(skipState(tv, 98, 100, segments.slice(0, 2)).offerNext).toBeFalse();
-});
-
-test("manual overrides stay scoped and preserve the end of each credits block", () => {
-  const request = { ...tv, episode: 3 };
-  const ranges = readSegments(data, 100);
-  setMarkers(episodeKey(request), { start: 3, end: 15, credits: 75 });
-  expect(skipState(request, 1, 100, ranges).point).toBeNull();
-  expect(skipState(request, 5, 100, ranges).point?.to).toBe(15);
-  expect(skipState(request, 72, 100, ranges).point).toBeNull();
-  expect(skipState(request, 78, 100, ranges).point?.to).toBe(90);
-  expect(skipState(request, 91, 100, ranges).point).toBeNull();
-  expect(skipState(tv, 72, 100, ranges).point?.to).toBe(90);
+  expect(skipState(93, 100).offerNext).toBeTrue();
+  expect(skipState(98, 100, segments.slice(0, 2)).offerNext).toBeFalse();
 });
 
 test("rejects other cuts, malformed markers and non-finite runtimes", () => {

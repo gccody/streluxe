@@ -72,12 +72,7 @@ export async function tvHistory(db: D1Database, account: Account, body: Record<s
       const part = selection(body);
       if (!part) return json({error: "Choose a title."}, 400);
       const point = history[titleKey(part.mediaType, part.id)]?.parts?.[partKey(part.season, part.episode)];
-      const key = [part.mediaType, part.id, part.season, part.episode].join(":");
-      const saved = await read(profile === "main" ? "markers" : profile + ":markers");
-      const manual = JSON.parse(saved?.value ?? "null")?.[key];
-      const ms = (time: unknown) => typeof time === "number" && time > 0 && time <= 864000 ? Math.round(time * 1000) : 0;
-      const markers = manual ? { start: ms(manual.start), end: ms(manual.end), credits: ms(manual.credits) } : undefined;
-      return json({position: point && !point.done ? point.position : 0, markers});
+      return json({position: point && !point.done ? point.position : 0});
     }
     const watching = [], finished = [];
     for (const record of Object.values(history).filter(r => r?.item && r.parts && Array.isArray(r.seasons))

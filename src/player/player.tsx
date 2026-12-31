@@ -1,5 +1,5 @@
-import { episodeKey, parseMarkers, prepareNext, skipPoint, skipState } from "./episodes";
-import { activeProfile, markers, saveProgress, setMarkers } from "../core/store";
+import { prepareNext, skipPoint, skipState } from "./episodes";
+import { activeProfile, saveProgress } from "../core/store";
 import { castType, type AirVideo } from "./cast";
 import { loadSegments, type Segment } from "./segments";
 import { CastDialog } from "./CastDialog";
@@ -470,7 +470,7 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
         <CastDialog
           stream={stream.id}
           captions={subtitles?.external()}
-          skip={(at, duration) => request && skipPoint(request, at, duration, segments)}
+          skip={(at, duration) => request && skipPoint(at, duration, segments)}
           type={type}
           at={media.currentTime}
           duration={Number.isFinite(media.duration) ? media.duration : 0}
@@ -686,21 +686,9 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
     switch (action) {
       case "cast":
         return openCast();
-      case "markers": {
-        if (!request || !playback.ready) return;
-        const key = episodeKey(request);
-        const old = markers(key);
-        const text = prompt("Seconds for this episode or film: intro start, intro end, credits start. Use 0 for automatic times.",old ? [old.start,old.end,old.credits].join(", ") : "0, 0, 0");
-        if (text === null) return;
-        const value = parseMarkers(text,video()!.duration);
-        if (!value) return host.tell("Enter three times in seconds within this video.");
-        setMarkers(key,value);
-        updateSkip(video()!);
-        return;
-      }
       case "skip-marker": {
         const media = video()!;
-        const point = request && skipPoint(request, media.currentTime, media.duration, segments);
+        const point = request && skipPoint(media.currentTime, media.duration, segments);
         if (point) seekTo(point.to);
         return;
       }
@@ -809,7 +797,7 @@ export function createPlayer(root: HTMLElement, host: PlayerHost): Player {
         updateSkip(media);
       });
     }
-    const { point, offerNext } = skipState(request, media.currentTime, media.duration, segments);
+    const { point, offerNext } = skipState(media.currentTime, media.duration, segments);
     paintCard(offerNext);
     button.hidden = !point || (offerNext && !!episodeAfter());
     if (point && button.textContent !== point.label) button.textContent = point.label;
